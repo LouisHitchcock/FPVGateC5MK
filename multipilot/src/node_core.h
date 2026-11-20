@@ -157,6 +157,7 @@ public:
 
     uint8_t scanMask() const { return scanMask_; }
 
+    uint32_t statusQueries = 0;
     LineReader reader;
     uint32_t samples = 0, staleDropped = 0, failedDumps = 0, statuses = 0, commands = 0, rejected = 0;
     // Scan mode: records sent, cycles cut short by a waiting command.

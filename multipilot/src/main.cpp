@@ -604,14 +604,13 @@ bool parsePilots(char* args) {
 void handle(char* line) {
     char* cmd = strtok(line, " ");
     if (!cmd) return;
-    nodelink::confirmImage();   // someone is talking to this image over USB
     char* arg = strtok(nullptr, "");
     int iv = arg ? atoi(arg) : 0;
     if (!strcmp(cmd, "help")) {
         say("status | regs | scan on|off | scanmode fast|full | pilots rb|<MHz,...> | gain N | offset MHz | n N | settle us |\n"
             "alpha A | tune pll|full | dump direct|stock | bw 0|1 | timer | cmp [count] |\n"
             "noden N | nodeskip 0-3 | hopprof MHz [jump] [skip] | hopspikes MHz [count] [how] | bandshape MHz |\n"
-            "capture MHz [n] | sramtest | node [on|off|echo on|off|map lo hi|alpha A|reject ...|cmd ...]\n");
+            "capture MHz [n] | sramtest | node [diag|confirm-standalone|on|off|echo on|off|map lo hi|alpha A|reject ...|cmd ...]\n");
     } else if (!strcmp(cmd, "status")) {
         printStatus();
     } else if (!strcmp(cmd, "regs")) {

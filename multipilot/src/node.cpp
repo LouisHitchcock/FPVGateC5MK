@@ -28,6 +28,10 @@
 #define NODE_UART_RX_PIN 4   // from the S3's TX
 #endif
 
+#if NODE_UART_TX_PIN == 11 && NODE_UART_RX_PIN == 12 && defined(CONFIG_ESP_CONSOLE_UART) && CONFIG_ESP_CONSOLE_UART_NUM == 0
+#error "UART1 and the UART0 console must not share C5 GPIO11/12"
+#endif
+
 namespace nodelink {
 namespace {
 
@@ -35,22 +39,35 @@ constexpr uart_port_t kUart = UART_NUM_1;
 constexpr int kBaud = 921600;
 constexpr int kViewSlots = 8;
 constexpr int64_t kViewEveryUs = 20000;
-// A new image that hasn't heard the S3 (or the USB console) this long after
+// A trial without a UART heartbeat or explicit standalone confirmation after
 // booting restarts, and the bootloader goes back to the previous one.
 constexpr int64_t kTrialUs = 60000000;
 bool rhActive = false;
+uint32_t rhClaims = 0, nodeSteps = 0;
+
+esp_err_t installResult = ESP_ERR_INVALID_STATE, configResult = ESP_ERR_INVALID_STATE, routeResult = ESP_ERR_INVALID_STATE;
+uint32_t rxBytes = 0, txBytes = 0, txFailures = 0, lastRxMs = 0;
+
+QueueHandle_t uartEvents = nullptr;
+uint32_t fifoOverflows = 0, bufferFull = 0, frameErrors = 0, parityErrors = 0;
+esp_err_t lastDriverError = ESP_OK;
 
 struct UartIo : node::Io {
     bool echo = false;
     void write(const char* line, size_t n) override {
         if (rhActive) return;  // RH reads binary snapshots, not the S3 stream.
-        uart_write_bytes(kUart, line, n);
+        if (routeResult != ESP_OK) return;
+        int written = uart_write_bytes(kUart, line, n);
+        if (written < 0) lastDriverError = ESP_FAIL;
+        if (written > 0) txBytes += written;
+        if (written < 0 || (size_t)written != n) ++txFailures;
         if (echo && n && (uint8_t)line[0] != node::kRecordSync) hostlink::send(mp::kTypeText, line, (uint16_t)n, 5);
     }
     bool rxPending() override {
-        if (rhActive) return false;
+        if (rhActive || routeResult != ESP_OK) return false;
         size_t n = 0;
-        uart_get_buffered_data_len(kUart, &n);
+        esp_err_t result = uart_get_buffered_data_len(kUart, &n);
+        if (result != ESP_OK) lastDriverError = result;
         return n > 0;
     }
 };
@@ -176,12 +193,12 @@ bool usbByte(uint8_t byte) {
     if (!rhActive) {
         // Do not steal an active S3's radio. Only the RH revision probe claims USB.
         if (byte != rhusb::READ_REVISION_CODE || isActive || core->state() == node::State::ErrRf) return false;
+        ++rhClaims;
         rhActive = true;
         isActive = true;
         core->onScanSample = rhSample;
         rh.begin(nowMs);
         hostlink::setBinaryMode(true);
-        confirmImage();
     }
     static char text[32];
     static size_t textLen = 0;
@@ -299,9 +316,9 @@ void begin(node::RadioPort* radio, bool radioOk) {
     c.stop_bits = UART_STOP_BITS_1;
     c.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
     c.source_clk = UART_SCLK_DEFAULT;
-    uart_driver_install(kUart, 1024, 4096, 0, nullptr, 0);
-    uart_param_config(kUart, &c);
-    uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    installResult = uart_driver_install(kUart, 1024, 4096, 32, &uartEvents, 0);
+    if (installResult == ESP_OK) configResult = uart_param_config(kUart, &c);
+    if (configResult == ESP_OK) routeResult = uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
     static node::Core instance(*radio, io, &ota);
     core = &instance;
     core->onSample = onSample;
@@ -324,30 +341,45 @@ void begin(node::RadioPort* radio, bool radioOk) {
 void poll() {
     // The length check is a lot cheaper than a read that finds nothing, and
     // this runs once per ~1 ms scan cycle.
+    uart_event_t event;
+    // Bound queue work even if the sender is continuously active.
+    for (int i = 0; uartEvents && i < 8 && xQueueReceive(uartEvents, &event, 0) == pdTRUE; ++i) {
+        switch (event.type) {
+        case UART_FIFO_OVF: ++fifoOverflows; break;
+        case UART_BUFFER_FULL: ++bufferFull; break;
+        case UART_FRAME_ERR: ++frameErrors; break;
+        case UART_PARITY_ERR: ++parityErrors; break;
+        default: break;
+        }
+    }
     if (!io.rxPending()) return;
     uint8_t buf[128];
     int n;
     while ((n = uart_read_bytes(kUart, buf, sizeof buf, 0)) > 0) {
+        rxBytes += n;
+        lastRxMs = esp_timer_get_time() / 1000;
         if (rhActive) continue;
         if (!enabled) continue;
         uint32_t before = core->reader.good;
+        uint32_t queriesBefore = core->statusQueries;
         for (int i = 0; i < n; ++i) core->onByte((char)buf[i], nowUs());
         if (core->reader.good != before) {
             lastGateCommand = esp_timer_get_time();
             statusled::activity();
             isActive = true;
-            confirmImage();
+            if (core->statusQueries != queriesBefore) confirmImage();
         }
     }
+    if (n < 0) lastDriverError = ESP_FAIL;
 }
 
 void confirmImage() {
     if (!onTrial) return;
-    onTrial = false;
-    esp_ota_mark_app_valid_cancel_rollback();
+    if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) onTrial = false;
 }
 
 void step() {
+    ++nodeSteps;
     statusled::update(enabled && !rhActive && esp_timer_get_time() - lastGateCommand < 2000000,
                       core->state() == node::State::ErrRf);
     if (onTrial && esp_timer_get_time() >= kTrialUs) esp_restart();   // back to the previous image
@@ -397,6 +429,22 @@ void console(char* args) {
     if (!sub) {
         describe(line, sizeof line);
         hostlink::say("%s", line);
+    } else if (!strcmp(sub, "confirm-standalone")) {
+        confirmImage();
+        hostlink::say("trial pending: %d\n", onTrial);
+    } else if (!strcmp(sub, "diag")) {
+        hostlink::say("fifoOverflow=%lu bufferFull=%lu frameErrors=%lu parityErrors=%lu lastDriverError=%d\n",
+            (unsigned long)fifoOverflows, (unsigned long)bufferFull, (unsigned long)frameErrors, (unsigned long)parityErrors, lastDriverError);
+        const esp_partition_t* slot = esp_ota_get_running_partition();
+        esp_ota_img_states_t imageState;
+        esp_err_t stateResult = esp_ota_get_state_partition(slot, &imageState);
+        hostlink::say("image=%s idf=%s slot=%s state=%d stateResult=%d uptimeUs=%lld rhClaims=%lu steps=%lu\n",
+            esp_app_get_description()->version, esp_app_get_description()->idf_ver, slot->label,
+            stateResult == ESP_OK ? (int)imageState : -1, stateResult, (long long)esp_timer_get_time(), (unsigned long)rhClaims, (unsigned long)nodeSteps);
+        hostlink::say("uart rxPin=%d txPin=%d install=%d config=%d route=%d installed=%d rxBytes=%lu txBytes=%lu txFailures=%lu lastRxMs=%lu gateUs=%lld rh=%d active=%d enabled=%d trial=%d reset=%d slot=%s\n",
+            NODE_UART_RX_PIN, NODE_UART_TX_PIN, installResult, configResult, routeResult, uart_is_driver_installed(kUart),
+            (unsigned long)rxBytes, (unsigned long)txBytes, (unsigned long)txFailures, (unsigned long)lastRxMs,
+            (long long)lastGateCommand, rhActive, isActive, enabled, onTrial, esp_reset_reason(), esp_ota_get_running_partition()->label);
     } else if (!strcmp(sub, "on")) {
         enabled = true;
         hostlink::say("node: listening to the S3\n");
@@ -453,7 +501,7 @@ void console(char* args) {
         isActive = true;
         for (char* p = strtok(rest, ";"); p; p = strtok(nullptr, ";")) core->handle(p, nowUs());
     } else {
-        hostlink::say("node [on|off|led on|off|echo on|off|map <dBlo> <dBhi>|alpha A|reject [rise hold quiet margin]|detect [merge smooth]|cmd <F,MHz|G,n|Q>]\n");
+        hostlink::say("node [diag|confirm-standalone|on|off|led on|off|echo on|off|map <dBlo> <dBhi>|alpha A|reject [rise hold quiet margin]|detect [merge smooth]|cmd <F,MHz|G,n|Q>]\n");
     }
 }
 

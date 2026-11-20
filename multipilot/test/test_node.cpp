@@ -647,6 +647,14 @@ int main() {
         g.core.step(21000);
         CHECK(callbacks == 40);  // failed captures never create timing samples
     }
+    {
+        Rig g;
+        g.rx(frame("unknown"));
+        g.rx("Q*00\n");
+        CHECK(g.core.statusQueries == 0);
+        g.rx(frame("Q"));
+        CHECK(g.core.statusQueries == 1);
+    }
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

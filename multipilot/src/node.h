@@ -23,8 +23,8 @@ void deactivate();
 // USB console: "node ..." (args may be null).
 void console(char* args);
 // A new image from an update runs on trial and is rolled back unless this is
-// called within a minute: done on the first valid command from the S3 or the
-// USB console.
+// called within a minute: done on a checksummed UART Q or explicit standalone
+// confirmation.
 void confirmImage();
 // A line for the USB status page.
 void describe(char* out, size_t cap);

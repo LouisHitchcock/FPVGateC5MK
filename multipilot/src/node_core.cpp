@@ -153,6 +153,7 @@ void Core::handle(const char* p, uint32_t nowUs) {
         return;
     }
     if (!strcmp(p, "Q")) {
+        ++statusQueries;
         status(nowUs);
     } else if (p[0] == 'U' && p[1] == ',') {
         startUpdate(p + 2, nowUs);
