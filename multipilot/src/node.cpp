@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "frame.h"
 #include "link.h"
+#include "image_profile.h"
 #include "mbedtls/sha256.h"
 #include "nvs.h"
 #include "rh_usb.h"
@@ -114,7 +115,10 @@ struct OtaUpdate : node::UpdatePort {
         }
         esp_err_t e = esp_ota_end(handle);
         handle = 0;
-        return e == ESP_OK && esp_ota_set_boot_partition(target) == ESP_OK;
+        esp_app_desc_t candidate;
+        if (e != ESP_OK || esp_ota_get_partition_description(target, &candidate) != ESP_OK) return false;
+        if (!compatibleImage(esp_app_get_description()->version, candidate.version)) return false;
+        return esp_ota_set_boot_partition(target) == ESP_OK;
     }
     void abort() override {
         if (!handle) return;

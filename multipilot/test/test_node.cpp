@@ -1,3 +1,4 @@
+#include "image_profile.h"
 // PC tests for the FPVGate RF-node protocol (docs/LINK_PROTOCOL.md), driving
 // node::Core through a fake radio and UART.
 #include <stdio.h>
@@ -654,6 +655,17 @@ int main() {
         CHECK(g.core.statusQueries == 0);
         g.rx(frame("Q"));
         CHECK(g.core.statusQueries == 1);
+    }
+    {
+        char aio[32] = "1.3.0+c5mkaio", legacy[32] = "1.3.0+xiaoc5";
+        char historical[32] = "1.3.0-pre-1-d6d7+xiaoc5";
+        char malformed[32];
+        memset(malformed, 'x', sizeof malformed);
+        CHECK(nodelink::compatibleImage(aio, historical));
+        CHECK(!nodelink::compatibleImage(legacy, historical));
+        CHECK(!nodelink::compatibleImage(historical, legacy));
+        CHECK(nodelink::compatibleImage(legacy, legacy));
+        CHECK(!nodelink::compatibleImage(aio, malformed));
     }
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
