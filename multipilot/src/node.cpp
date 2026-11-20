@@ -442,6 +442,11 @@ void console(char* args) {
         const esp_partition_t* slot = esp_ota_get_running_partition();
         esp_ota_img_states_t imageState;
         esp_err_t stateResult = esp_ota_get_state_partition(slot, &imageState);
+        const esp_app_desc_t* descriptor = esp_app_get_description();
+        char buildId[65];
+        for (size_t i = 0; i < sizeof(descriptor->app_elf_sha256); ++i)
+            snprintf(buildId + 2 * i, 3, "%02x", descriptor->app_elf_sha256[i]);
+        hostlink::say("elfSha256=%s\n", buildId);
         hostlink::say("image=%s idf=%s slot=%s state=%d stateResult=%d uptimeUs=%lld rhClaims=%lu steps=%lu\n",
             esp_app_get_description()->version, esp_app_get_description()->idf_ver, slot->label,
             stateResult == ESP_OK ? (int)imageState : -1, stateResult, (long long)esp_timer_get_time(), (unsigned long)rhClaims, (unsigned long)nodeSteps);
