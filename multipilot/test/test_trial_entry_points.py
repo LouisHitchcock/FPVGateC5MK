@@ -16,7 +16,10 @@ class TrialEntryPoints(unittest.TestCase):
     def test_confirmation_requires_heartbeat_or_explicit_override(self):
         node = (SRC / "node.cpp").read_text()
         self.assertEqual(node.count("confirmImage();"), 2)
-        self.assertIn("if (core->statusQueries != queriesBefore) confirmImage();", node)
+        self.assertRegex(
+            node,
+            r"if \(core->statusQueries != queriesBefore\)\s*\{[^{}]*\bconfirmImage\(\);[^{}]*\}",
+        )
         self.assertRegex(node, r'!strcmp\(sub, "confirm-standalone"\)\)\s*\{\s*confirmImage\(\);')
         self.assertRegex(node, r'if \(esp_ota_mark_app_valid_cancel_rollback\(\) == ESP_OK\) onTrial = false;')
 
