@@ -71,6 +71,9 @@ size_t formatLine(const char* payload, char* out, size_t cap);
 class LineReader {
 public:
     const char* feed(char c);
+#ifdef BENCH_UART_RECOVERY
+    void discardPartial() { len_ = 0; overflowed_ = false; }
+#endif
     uint32_t good = 0, bad = 0, overflow = 0;
 
 private:

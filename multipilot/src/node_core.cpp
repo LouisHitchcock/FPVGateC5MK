@@ -485,9 +485,13 @@ uint16_t Core::rssiFromDb(float db) const {
 }
 
 void Core::status(uint32_t nowUs) {
+    // The last field counts the host's valid command lines, so a host that
+    // keeps sending while it stays still knows this node can't hear it,
+    // even though the status keeps arriving. Hosts that read six fields
+    // ignore it.
     char payload[80];
-    snprintf(payload, sizeof payload, "S,%d,%d,%s,%s,%s,%s", mhz_, gain_, stateName(state_), kFirmware, version_,
-             board_);
+    snprintf(payload, sizeof payload, "S,%d,%d,%s,%s,%s,%s,%lu", mhz_, gain_, stateName(state_), kFirmware, version_,
+             board_, (unsigned long)commands);
     send(payload);
     lastStatusUs_ = nowUs;
     ++statuses;

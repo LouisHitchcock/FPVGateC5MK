@@ -187,7 +187,7 @@ int main() {
     // ---- boot and Q ----
     {
         Rig g;
-        CHECK(g.io.out.size() == 1 && g.io.out[0].rfind("S,0,30,ERR_FREQ,3,?,?*", 0) == 0);
+        CHECK(g.io.out.size() == 1 && g.io.out[0].rfind("S,0,30,ERR_FREQ,3,?,?,0*", 0) == 0);
         size_t n = g.io.out.size();
         g.rx(frame("Q"));
         CHECK(g.io.out.size() == n + 1 && g.io.out.back().rfind("S,", 0) == 0);   // immediately
@@ -555,10 +555,17 @@ int main() {
         node::Core core(radio, io, &up);
         core.setIdentity("1.0.0", "c5zero");
         core.boot(0, 30, true);
-        CHECK(io.out.back().rfind("S,0,30,ERR_FREQ,3,1.0.0,c5zero*", 0) == 0);
+        CHECK(io.out.back().rfind("S,0,30,ERR_FREQ,3,1.0.0,c5zero,0*", 0) == 0);
         auto rx = [&](const std::string& b) { for (char c : b) core.onByte(c, 0); };
         rx(frame("P,5658,5695"));
         CHECK(core.state() == node::State::Scan);
+        // The status counts the host's valid lines: P, then this Q. A bad
+        // checksum is not a line the C5 heard.
+        CHECK(io.out.back().rfind("S,0,30,SCAN,3,1.0.0,c5zero,1*", 0) == 0);
+        rx("Q*00\n");
+        CHECK(io.out.back().rfind("S,0,30,SCAN,3,1.0.0,c5zero,1*", 0) == 0);
+        rx(frame("Q"));
+        CHECK(io.out.back().rfind("S,0,30,SCAN,3,1.0.0,c5zero,2*", 0) == 0);
 
         // Bad arguments are refused without leaving scan mode.
         rx(frame("U,1000,xyz"));

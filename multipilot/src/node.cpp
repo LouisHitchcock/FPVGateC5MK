@@ -5,10 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
+#include "esp_rom_gpio.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "frame.h"
@@ -17,6 +19,10 @@
 #include "mbedtls/sha256.h"
 #include "nvs.h"
 #include "rh_usb.h"
+#include "soc/gpio_sig_map.h"
+#include "soc/gpio_struct.h"
+#include "soc/uart_struct.h"
+#include "soc/io_mux_reg.h"
 #include "status_led.h"
 
 // The link UART. Its own pins, so no boot or debug text ever reaches the S3.
@@ -48,6 +54,39 @@ uint32_t rhClaims = 0, nodeSteps = 0;
 
 esp_err_t installResult = ESP_ERR_INVALID_STATE, configResult = ESP_ERR_INVALID_STATE, routeResult = ESP_ERR_INVALID_STATE;
 uint32_t rxBytes = 0, txBytes = 0, txFailures = 0, lastRxMs = 0;
+uint32_t staleTxPads = 0;   // bit per GPIO found still driven by UART1 TX at boot
+
+// A software restart (an update, a rollback, esp_restart) keeps the GPIO
+// matrix. Its output selection is per pad and its input selection per
+// signal, so an image routing UART1 to other pads than the one before it
+// takes over RX but leaves the old TX pad sending too: the S3 keeps getting
+// status from a C5 that can't hear it. Seen on a C5MK AIO PCB. Hand every
+// pad still outputting UART1 TX, other than this image's, back to plain GPIO.
+void releaseStaleTxPads() {
+    for (int pin = 0; pin < SOC_GPIO_PIN_COUNT; ++pin) {
+        if (pin == NODE_UART_TX_PIN || !GPIO_IS_VALID_OUTPUT_GPIO(pin)) continue;
+        gpio_io_config_t io = {};
+        if (gpio_get_io_config((gpio_num_t)pin, &io) != ESP_OK) continue;
+        if (io.fun_sel != PIN_FUNC_GPIO || io.sig_out != U1TXD_OUT_IDX) continue;
+        // gpio_reset_pin() only turns the pad's driver off; detach the
+        // signal too, so the matrix no longer names UART1 TX there.
+        esp_rom_gpio_connect_out_signal(pin, SIG_GPIO_OUT_IDX, false, false);
+        gpio_reset_pin((gpio_num_t)pin);
+        staleTxPads |= 1u << pin;
+    }
+}
+
+// Pads actually driving UART1 TX now: routed there and output enabled.
+uint32_t txPadsNow() {
+    uint32_t mask = 0;
+    for (int pin = 0; pin < SOC_GPIO_PIN_COUNT; ++pin) {
+        gpio_io_config_t io = {};
+        if (gpio_get_io_config((gpio_num_t)pin, &io) != ESP_OK) continue;
+        if (io.fun_sel == PIN_FUNC_GPIO && io.sig_out == U1TXD_OUT_IDX && (io.oe || io.oe_ctrl_by_periph))
+            mask |= 1u << pin;
+    }
+    return mask;
+}
 
 QueueHandle_t uartEvents = nullptr;
 uint32_t fifoOverflows = 0, bufferFull = 0, frameErrors = 0, parityErrors = 0;
@@ -163,6 +202,56 @@ ViewSlot view[kViewSlots];
 int viewCount = 0;
 int64_t lastView = 0;
 int64_t lastGateCommand = -3000000;
+#ifdef BENCH_TX_PAD_CYCLE
+int64_t txPadCycleAt = 0;
+int txPadPhase = -1;
+gpio_drive_cap_t txPadOriginalDrive = GPIO_DRIVE_CAP_2;
+struct TxPadPhaseReading {
+    int64_t timeUs;
+    bool output;
+    int level;
+};
+TxPadPhaseReading txPadReadings[5] = {};
+static constexpr const char* txPadLabels[] = {"high-z", "low", "high", "high-z", "uart"};
+
+void stepTxPadCycle(int64_t now) {
+    if (txPadCycleAt <= 0 || now < txPadCycleAt) return;
+    const int64_t elapsed = now - txPadCycleAt;
+    const int phase = elapsed < 5000000 ? 0 : elapsed < 10000000 ? 1 :
+                      elapsed < 13000000 ? 2 : elapsed < 18000000 ? 3 : 4;
+    if (txPadPhase == phase) return;
+    txPadPhase = phase;
+    const auto pin = static_cast<gpio_num_t>(NODE_UART_TX_PIN);
+    if (phase == 0) gpio_get_drive_capability(pin, &txPadOriginalDrive);
+    gpio_set_direction(pin, GPIO_MODE_INPUT);
+    if (phase == 4) {
+        gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
+        gpio_set_drive_capability(pin, txPadOriginalDrive);
+        uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN,
+                     UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+        txPadCycleAt = 0;
+    } else {
+        esp_rom_gpio_connect_out_signal(pin, SIG_GPIO_OUT_IDX, false, false);
+        gpio_set_pull_mode(pin, GPIO_FLOATING);
+        if (phase == 1 || phase == 2) {
+            gpio_set_drive_capability(pin, GPIO_DRIVE_CAP_0);
+            gpio_set_level(pin, phase == 2);
+            gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT);
+        } else {
+            // The ROM matrix helper enables the output. Disable it after routing.
+            gpio_set_direction(pin, GPIO_MODE_INPUT);
+        }
+    }
+    gpio_io_config_t config = {};
+    gpio_get_io_config(pin, &config);
+    txPadReadings[phase] = {now, config.oe, gpio_get_level(pin)};
+    hostlink::say("[TXPADCYCLE] %s us=%lld oe=%d level=%d\n", txPadLabels[phase],
+                  (long long)now, config.oe, txPadReadings[phase].level);
+}
+#endif
+#ifdef BENCH_UART_RECOVERY
+int64_t lastRecoveryQuery = 0;
+#endif
 uint16_t viewSeq = 0;
 
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
@@ -312,7 +401,7 @@ void sendView() {
 
 }  // namespace
 
-void begin(node::RadioPort* radio, bool radioOk) {
+static void startUart() {
     uart_config_t c = {};
     c.baud_rate = kBaud;
     c.data_bits = UART_DATA_8_BITS;
@@ -320,9 +409,16 @@ void begin(node::RadioPort* radio, bool radioOk) {
     c.stop_bits = UART_STOP_BITS_1;
     c.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
     c.source_clk = UART_SCLK_DEFAULT;
+    releaseStaleTxPads();
+    uartEvents = nullptr;
+    configResult = routeResult = ESP_FAIL;
     installResult = uart_driver_install(kUart, 1024, 4096, 32, &uartEvents, 0);
     if (installResult == ESP_OK) configResult = uart_param_config(kUart, &c);
     if (configResult == ESP_OK) routeResult = uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+}
+
+void begin(node::RadioPort* radio, bool radioOk) {
+    startUart();
     static node::Core instance(*radio, io, &ota);
     core = &instance;
     core->onSample = onSample;
@@ -340,6 +436,9 @@ void begin(node::RadioPort* radio, bool radioOk) {
     storedGain = loadGain();
     int mx = radio->gainMax();
     core->boot(nowUs(), storedGain > mx ? mx : storedGain, radioOk);
+#ifdef BENCH_TX_PAD_CYCLE
+    txPadCycleAt = esp_timer_get_time() + 12000000;
+#endif
 }
 
 void poll() {
@@ -371,7 +470,12 @@ void poll() {
             lastGateCommand = esp_timer_get_time();
             statusled::activity();
             isActive = true;
-            if (core->statusQueries != queriesBefore) confirmImage();
+            if (core->statusQueries != queriesBefore) {
+#ifdef BENCH_UART_RECOVERY
+                lastRecoveryQuery = lastGateCommand;
+#endif
+                confirmImage();
+            }
         }
     }
     if (n < 0) lastDriverError = ESP_FAIL;
@@ -383,6 +487,33 @@ void confirmImage() {
 }
 
 void step() {
+#ifdef BENCH_TX_PAD_CYCLE
+    stepTxPadCycle(esp_timer_get_time());
+#endif
+#ifdef BENCH_UART_RECOVERY
+    static int64_t resetAt = 0;
+    static bool checking = false;
+    const int64_t now = esp_timer_get_time();
+    if (checking && lastRecoveryQuery > resetAt) {
+        hostlink::say("[UARTRECOVERY] C5 received a status query after reset\n");
+        resetAt = 0;
+        checking = false;
+    } else if (checking && now - resetAt >= 10000000) {
+        hostlink::say("[UARTRECOVERY] C5 still has no status query\n");
+        checking = false;
+    }
+    if (!resetAt && enabled && !rhActive && !onTrial && !ota.handle &&
+        lastRecoveryQuery > 0 && now - lastRecoveryQuery >= 15000000) {
+        resetAt = now;
+        checking = true;
+        hostlink::say("[UARTRECOVERY] C5 reset rx=%lu tx=%lu frame=%lu\n",
+                      (unsigned long)rxBytes, (unsigned long)txBytes, (unsigned long)frameErrors);
+        if (!uart_is_driver_installed(kUart) || uart_driver_delete(kUart) == ESP_OK) {
+            core->reader.discardPartial();
+            startUart();
+        }
+    }
+#endif
     ++nodeSteps;
     statusled::update(enabled && !rhActive && esp_timer_get_time() - lastGateCommand < 2000000,
                       core->state() == node::State::ErrRf);
@@ -436,6 +567,68 @@ void console(char* args) {
     } else if (!strcmp(sub, "confirm-standalone")) {
         confirmImage();
         hostlink::say("trial pending: %d\n", onTrial);
+#ifdef BENCH_TX_PAD_CYCLE
+    } else if (!strcmp(sub, "padcycle") && !txPadCycleAt && !onTrial && !ota.handle) {
+        txPadPhase = -1;
+        txPadCycleAt = esp_timer_get_time() + 1000000;
+    } else if (!strcmp(sub, "padresult")) {
+        for (int phase = 0; phase <= txPadPhase; ++phase) {
+            const auto& reading = txPadReadings[phase];
+            hostlink::say("[TXPADRESULT] %s us=%lld oe=%d level=%d\n", txPadLabels[phase],
+                          (long long)reading.timeUs, reading.output, reading.level);
+        }
+#endif
+    } else if (!strcmp(sub, "txpad") && rest &&
+               (!strcmp(rest, "off") || !strcmp(rest, "on") || !strcmp(rest, "low"))) {
+        // Bench experiment: take the TX pad off the wire (high impedance) or
+        // hold it low, to see what reaches the S3, then route it back.
+        if (!strcmp(rest, "off")) {
+            gpio_set_direction((gpio_num_t)NODE_UART_TX_PIN, GPIO_MODE_INPUT);
+        } else if (!strcmp(rest, "low")) {
+            esp_rom_gpio_connect_out_signal(NODE_UART_TX_PIN, SIG_GPIO_OUT_IDX, false, false);
+            gpio_set_direction((gpio_num_t)NODE_UART_TX_PIN, GPIO_MODE_INPUT_OUTPUT);
+            gpio_set_level((gpio_num_t)NODE_UART_TX_PIN, 0);
+        } else {
+            uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+        }
+        hostlink::say("txpad %s\n", rest);
+    } else if (!strcmp(sub, "probe") && rest) {
+        // Bench experiment: sample a pad's input for <ms> (max 2000) and count
+        // low samples and edges, e.g. "probe 11 1000" with the TX pad off.
+        int pin = -1, ms = 0;
+        if (sscanf(rest, "%d %d", &pin, &ms) == 2 && pin >= 0 && pin < SOC_GPIO_PIN_COUNT && ms > 0 && ms <= 2000) {
+            uint32_t samples = 0, lows = 0, edges = 0;
+            int last = gpio_get_level((gpio_num_t)pin);
+            const int64_t end = esp_timer_get_time() + (int64_t)ms * 1000;
+            while (esp_timer_get_time() < end) {
+                const int v = gpio_get_level((gpio_num_t)pin);
+                ++samples;
+                lows += v == 0;
+                edges += v != last;
+                last = v;
+            }
+            hostlink::say("probe %d %dms samples=%lu lows=%lu edges=%lu\n", pin, ms, (unsigned long)samples,
+                (unsigned long)lows, (unsigned long)edges);
+        } else {
+            hostlink::say("probe <pin> <ms 1-2000>\n");
+        }
+    } else if (!strcmp(sub, "pads")) {
+        // Read-only: what each link-candidate pad is routed to and doing, and
+        // where the UARTs take their RX from. sig 256 = plain GPIO output.
+        const int pins[] = {11, 12, 23, 24};
+        for (int pin : pins) {
+            gpio_io_config_t io = {};
+            gpio_get_io_config((gpio_num_t)pin, &io);
+            hostlink::say("pad %d fun=%lu sig=%lu oe=%d oePeriph=%d od=%d ie=%d pu=%d pd=%d drv=%d level=%d\n", pin,
+                (unsigned long)io.fun_sel, (unsigned long)io.sig_out, io.oe, io.oe_ctrl_by_periph, io.od, io.ie,
+                io.pu, io.pd, (int)io.drv, gpio_get_level((gpio_num_t)pin));
+        }
+        hostlink::say("u0rx from=%d matrix=%d  u1rx from=%d matrix=%d\n",
+            (int)GPIO.func_in_sel_cfg[U0RXD_IN_IDX].in_sel, (int)GPIO.func_in_sel_cfg[U0RXD_IN_IDX].sig_in_sel,
+            (int)GPIO.func_in_sel_cfg[U1RXD_IN_IDX].in_sel, (int)GPIO.func_in_sel_cfg[U1RXD_IN_IDX].sig_in_sel);
+        hostlink::say("uart0 loopback=%d rxinv=%d txinv=%d  uart1 loopback=%d rxinv=%d txinv=%d\n",
+            (int)UART0.conf0_sync.loopback, (int)UART0.conf0_sync.rxd_inv, (int)UART0.conf0_sync.txd_inv,
+            (int)UART1.conf0_sync.loopback, (int)UART1.conf0_sync.rxd_inv, (int)UART1.conf0_sync.txd_inv);
     } else if (!strcmp(sub, "diag")) {
         hostlink::say("fifoOverflow=%lu bufferFull=%lu frameErrors=%lu parityErrors=%lu lastDriverError=%d\n",
             (unsigned long)fifoOverflows, (unsigned long)bufferFull, (unsigned long)frameErrors, (unsigned long)parityErrors, lastDriverError);
@@ -454,6 +647,10 @@ void console(char* args) {
             NODE_UART_RX_PIN, NODE_UART_TX_PIN, installResult, configResult, routeResult, uart_is_driver_installed(kUart),
             (unsigned long)rxBytes, (unsigned long)txBytes, (unsigned long)txFailures, (unsigned long)lastRxMs,
             (long long)lastGateCommand, rhActive, isActive, enabled, onTrial, esp_reset_reason(), esp_ota_get_running_partition()->label);
+        // Pads still routed to UART1 TX by the previous image, released at
+        // boot (bit n = GPIOn), and which pads drive it now.
+        hostlink::say("staleTxPads=0x%08lx txPadsNow=0x%08lx heard=%lu\n", (unsigned long)staleTxPads,
+            (unsigned long)txPadsNow(), (unsigned long)core->commands);
     } else if (!strcmp(sub, "on")) {
         enabled = true;
         hostlink::say("node: listening to the S3\n");
@@ -510,7 +707,7 @@ void console(char* args) {
         isActive = true;
         for (char* p = strtok(rest, ";"); p; p = strtok(nullptr, ";")) core->handle(p, nowUs());
     } else {
-        hostlink::say("node [diag|confirm-standalone|on|off|led on|off|echo on|off|map <dBlo> <dBhi>|alpha A|reject [rise hold quiet margin]|detect [merge smooth]|cmd <F,MHz|G,n|Q>]\n");
+        hostlink::say("node [diag|pads|confirm-standalone|on|off|led on|off|echo on|off|map <dBlo> <dBhi>|alpha A|reject [rise hold quiet margin]|detect [merge smooth]|cmd <F,MHz|G,n|Q>]\n");
     }
 }
 

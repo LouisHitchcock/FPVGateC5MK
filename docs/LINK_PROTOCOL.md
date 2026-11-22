@@ -34,7 +34,7 @@ bytes, bad checksums and lower-case hex (`node` console: `lines ok/bad/long`).
 
 | Line | Meaning |
 |---|---|
-| `S,<MHz>,<gain>,<state>,<fw>,<version>,<board>` | Status: after every F/G/P/Q, and a heartbeat every 900 ms. In scan mode MHz is 0 and state is `SCAN`. `<version>` and `<board>` (e.g. `1.1.0`, `c5zero`) are firmware 3; hosts reading four fields carry on working. |
+| `S,<MHz>,<gain>,<state>,<fw>,<version>,<board>[,<heard>]` | Status: after every F/G/P/Q, and a heartbeat every 900 ms. In scan mode MHz is 0 and state is `SCAN`. `<version>` and `<board>` (e.g. `1.1.0`, `c5zero`) are firmware 3; hosts reading four fields carry on working. `<heard>` (added after 1.3.0) counts the valid command lines the C5 has received since boot (u32, wraps). A host that keeps sending while `<heard>` stays still knows the C5 can't hear it, even though its status arrives. Hosts reading six fields ignore it. |
 | `R,<seq u8>,<rssi 0-1023>` | Single-frequency mode only: one reading, ~1 kHz. |
 | `u,...` | Firmware update replies (firmware 3), see below. |
 
