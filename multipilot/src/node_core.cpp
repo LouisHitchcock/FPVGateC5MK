@@ -393,6 +393,7 @@ void Core::scanCycle(uint32_t nowUs) {
         pl[k++] = (uint8_t)(dt >> 8);
         if (view && ok) onSample(scanMhz_[i], raw[source], filtered[source], value, t);
         if (onScanSample && ok) onScanSample((unsigned)i, value, t);
+        if (onVisit) onVisit();
     }
     pl[0] = (uint8_t)kRecordScan;
     pl[1] = cycleSeq_++;

@@ -157,6 +157,10 @@ public:
     void (*onSample)(int mhz, float rawDb, float filtDb, uint16_t rssi, uint32_t nowUs) = nullptr;
     // Optional timing consumer, every successful slot capture (not the decimated USB view).
     void (*onScanSample)(unsigned slot, uint16_t rssi, uint32_t nowUs) = nullptr;
+    // Optional, after each slot of a scan cycle: lets a host link that needs
+    // prompt replies (RotorHazard on the UART) read its input between visits
+    // instead of once per cycle. It must not change the scan (P/F/G).
+    void (*onVisit)() = nullptr;
 
     uint8_t scanMask() const { return scanMask_; }
 
