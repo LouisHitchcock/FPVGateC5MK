@@ -674,6 +674,48 @@ int main() {
         CHECK(nodelink::compatibleImage(legacy, legacy));
         CHECK(!nodelink::compatibleImage(aio, malformed));
     }
+    {
+        // Factory eFuse serial identity (I) and on-demand system health (H).
+        Rig g;
+        g.rx(frame("I"));
+        CHECK(g.io.out.back().rfind("I,ERR*", 0) == 0);
+        const uint8_t badMac[6] = {0x01, 0x22, 0x33, 0x44, 0x55, 0x66};  // multicast rejected
+        g.core.setFactoryMac(badMac);
+        g.rx(frame("I"));
+        CHECK(g.io.out.back().rfind("I,ERR*", 0) == 0);
+        const uint8_t mac[6] = {0xAA, 0xBB, 0xCC, 0x01, 0x02, 0x03};
+        g.core.setFactoryMac(mac);
+        g.rx(frame("I"));
+        CHECK(g.io.out.back().rfind("I,C5MK-AABBCC010203*", 0) == 0);
+
+        // H without callback returns safe defaults (-999 temp) and does not count as statusQueries.
+        const uint32_t sqBefore = g.core.statusQueries;
+        g.rx(frame("H"));
+        CHECK(g.io.out.back().rfind("H,0,0,0,0,-999,0,0,0,0,0,0,0*", 0) == 0);
+        CHECK(g.core.statusQueries == sqBefore);
+
+        // H with hardware callback formats all 12 fields under kMaxLine with valid XOR checksum.
+        g.core.onHealth = [](node::Health* out) {
+            out->uptimeSec = 3600;
+            out->freeHeap = 198432;
+            out->minFreeHeap = 184120;
+            out->largestBlock = 147456;
+            out->tempC10 = 435;
+            out->resetReason = 1;
+            out->radioTimeouts = 2;
+            out->radioIncomplete = 3;
+            out->uartDriverErrors = 4;
+        };
+        g.rx(frame("H"));
+        const std::string& hLine = g.io.out.back();
+        CHECK(hLine.rfind("H,3600,198432,184120,147456,435,1,0,0,2,3,0,4*", 0) == 0);
+        CHECK(hLine.size() <= node::kMaxLine);
+        node::LineReader verifyReader;
+        const char* verified = nullptr;
+        for (char ch : hLine) verified = verifyReader.feed(ch);
+        if (!verified) verified = verifyReader.feed('\n');
+        CHECK(verified != nullptr && strcmp(verified, "H,3600,198432,184120,147456,435,1,0,0,2,3,0,4") == 0);
+    }
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

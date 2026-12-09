@@ -6,9 +6,12 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "driver/temperature_sensor.h"
 #include "driver/uart.h"
+#include "dump.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
+#include "esp_mac.h"
 #include "esp_ota_ops.h"
 #include "esp_rom_gpio.h"
 #include "esp_system.h"
@@ -91,6 +94,42 @@ uint32_t txPadsNow() {
 QueueHandle_t uartEvents = nullptr;
 uint32_t fifoOverflows = 0, bufferFull = 0, frameErrors = 0, parityErrors = 0;
 esp_err_t lastDriverError = ESP_OK;
+temperature_sensor_handle_t tempSensor = nullptr;
+
+void initTempSensor() {
+    temperature_sensor_config_t cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+    if (temperature_sensor_install(&cfg, &tempSensor) == ESP_OK) {
+        if (temperature_sensor_enable(tempSensor) != ESP_OK) {
+            temperature_sensor_uninstall(tempSensor);
+            tempSensor = nullptr;
+        }
+    } else {
+        tempSensor = nullptr;
+    }
+}
+
+void fillHealth(node::Health* out) {
+    if (!out) return;
+    out->uptimeSec = (uint32_t)(esp_timer_get_time() / 1000000ULL);
+    out->freeHeap = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    out->minFreeHeap = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    out->largestBlock = (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    out->tempC10 = -999;
+    if (tempSensor) {
+        float c = 0.0f;
+        if (temperature_sensor_get_celsius(tempSensor, &c) == ESP_OK) {
+            int t10 = (int)(c * 10.0f + (c >= 0.0f ? 0.5f : -0.5f));
+            if (t10 < -500) t10 = -500;
+            if (t10 > 1500) t10 = 1500;
+            out->tempC10 = (int16_t)t10;
+        }
+    }
+    out->resetReason = (uint8_t)esp_reset_reason();
+    const dump::Stats& ds = dump::stats();
+    out->radioTimeouts = ds.timeouts;
+    out->radioIncomplete = ds.incomplete;
+    out->uartDriverErrors = fifoOverflows + bufferFull + frameErrors + parityErrors;
+}
 
 struct UartIo : node::Io {
     bool echo = false;
@@ -422,12 +461,16 @@ void begin(node::RadioPort* radio, bool radioOk) {
     static node::Core instance(*radio, io, &ota);
     core = &instance;
     core->onSample = onSample;
+    core->onHealth = fillHealth;
+    initTempSensor();
     // The image's version is "<version>+<board>" (CMakeLists.txt).
     char version[32];
     snprintf(version, sizeof version, "%s", esp_app_get_description()->version);
     char* plus = strchr(version, '+');
     if (plus) *plus++ = 0;
     core->setIdentity(version, plus ? plus : "?");
+    uint8_t factoryMac[6];
+    if (esp_read_mac(factoryMac, ESP_MAC_EFUSE_FACTORY) == ESP_OK) core->setFactoryMac(factoryMac);
     rh.setIdentity(version, plus ? plus : "ESP32-C5");
     hostlink::setByteHandler(usbByte);
     esp_ota_img_states_t state;

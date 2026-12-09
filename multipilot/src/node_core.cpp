@@ -104,6 +104,13 @@ void Core::setIdentity(const char* version, const char* board) {
     snprintf(board_, sizeof board_, "%s", board);
 }
 
+void Core::setFactoryMac(const uint8_t mac[6]) {
+    serialReply_[0] = 0;
+    if ((mac[0] & 1) || !(mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5])) return;
+    snprintf(serialReply_, sizeof serialReply_, "I,C5MK-%02X%02X%02X%02X%02X%02X",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
+
 void Core::boot(uint32_t nowUs, int gain, bool radioOk) {
     gain_ = gain;
     state_ = radioOk ? State::NoFreq : State::ErrRf;
@@ -145,6 +152,14 @@ void Core::onByte(char ch, uint32_t nowUs) {
 
 void Core::handle(const char* p, uint32_t nowUs) {
     ++commands;
+    if (!strcmp(p, "I")) {
+        send(serialReply_[0] ? serialReply_ : "I,ERR");
+        return;
+    }
+    if (!strcmp(p, "H")) {
+        sendHealth();
+        return;
+    }
     int v;
     const bool updateCmd = (p[0] == 'U' && p[1] == ',') || !strcmp(p, "E") || !strcmp(p, "A");
     if (state_ == State::Update && !updateCmd && strcmp(p, "Q") != 0) {
@@ -495,6 +510,19 @@ void Core::status(uint32_t nowUs) {
     send(payload);
     lastStatusUs_ = nowUs;
     ++statuses;
+}
+
+void Core::sendHealth() {
+    Health h;
+    if (onHealth) onHealth(&h);
+    const uint32_t uartErr = reader.bad + reader.overflow;
+    char payload[kMaxLine];
+    snprintf(payload, sizeof payload, "H,%lu,%lu,%lu,%lu,%d,%u,%lu,%lu,%lu,%lu,%lu,%lu",
+             (unsigned long)h.uptimeSec, (unsigned long)h.freeHeap, (unsigned long)h.minFreeHeap,
+             (unsigned long)h.largestBlock, (int)h.tempC10, (unsigned)h.resetReason,
+             (unsigned long)cycles, (unsigned long)abortedCycles, (unsigned long)h.radioTimeouts,
+             (unsigned long)h.radioIncomplete, (unsigned long)uartErr, (unsigned long)h.uartDriverErrors);
+    send(payload);
 }
 
 void Core::send(const char* payload) {
