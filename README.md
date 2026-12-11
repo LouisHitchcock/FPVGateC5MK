@@ -1,13 +1,15 @@
-> Testing prerelease: [C5MK 1.3.0-pre-1](release/v1.3.0-pre-1/RELEASE_NOTES.md). Shared USB/UART 95 ms median; USB soak not passed and real-video qualification pending. Stable remains 1.2.6.
+> **C5MK 1.3.1** (release candidate) pairs with **FPVGate v1.9.1**: factory serial, on-demand health, safer OTA and the `c5mkaio` AIO image. See the [release notes](release/RELEASE_NOTES.md). Stable remains 1.2.6 until 1.3.1 is published.
 
 # FPVGate C5MK
 
 Multi-pilot 5.8 GHz RSSI receiver firmware for the ESP32-C5.
 
-Version **1.2.5** promotes the 1.2.4-rc.1 receiver runtime, with shared-frequency
-capture and RotorHazard peak-history fixes. FPVGate and direct RH share the
-receiver firmware; their complete host timing paths still differ. See
-[release notes](release/RELEASE_NOTES.md) for validation and known limits.
+Version **1.3.1** is the receiver for FPVGate v1.9.1. It adds a factory serial,
+on-demand health reporting, safer OTA updates and a dedicated `c5mkaio` image
+for the C5MK AIO, and it uses one 95 ms median filter for USB and UART.
+FPVGate and direct RH share the receiver firmware; their complete host timing
+paths still differ. See the [release notes](release/RELEASE_NOTES.md) for
+validation and known limits.
 
 C5MK turns a single ESP32-C5 module into an RF front end that measures up to
 eight FPV video transmitters about 1000 times a second each. It uses the C5's
@@ -107,7 +109,7 @@ python -m http.server 8000 --directory multipilot/web
 The same firmware serves the dashboard and all timer connections; there is
 no separate USB-only or UART-only firmware.
 
-Install **C5MK 1.2.5** for the current receiver firmware and fast USB signal stream. Older firmware can
+Install **C5MK 1.3.1** (with FPVGate v1.9.1) for the current receiver firmware and fast USB signal stream. Older firmware can
 connect, but uses the slower USB scan. Choose Multi Pilot for your board in
 the [FPVGate web flasher](https://fpvgate.xyz/c5.html#flasher).
 `scanmode full` restores the original diagnostic scan; `scanmode fast` is

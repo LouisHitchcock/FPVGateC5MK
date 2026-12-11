@@ -1,6 +1,6 @@
 # Waveshare C5-Zero: GPIO11/12 UART variant
 
-C5MK v1.3.0 build environment: c5zero_gpio11_12. This matches the default physical UART pins used by Widscan58.
+C5MK v1.3.1 build environment: c5zero_gpio11_12. This matches the default physical UART pins used by Widscan58.
 
 | Waveshare S3-ETH | Waveshare C5-Zero |
 |---|---|

@@ -1,10 +1,10 @@
-﻿# C5MK 1.2.6 installation
+﻿# C5MK 1.3.1 installation
 
 Choose c5zero for Waveshare ESP32-C5-Zero, or xiaoc5 for Seeed XIAO ESP32-C5. Each image embeds its board identity; link pins differ.
 
 ## Update through FPVGate
 
-For an existing C5 firmware 1.1.0 or later with compatible two-slot partitions, open FPVGate Settings > System > C5 Receiver Firmware and select the matching `<board>-firmware.bin`. Only the application goes over UART. Confirm receiver returns online with version 1.2.6 and the expected board.
+For an existing C5 firmware 1.1.0 or later with compatible two-slot partitions, open FPVGate Settings > System > C5 Receiver Firmware and select the matching `<board>-firmware.bin`. Only the application goes over UART. Confirm receiver returns online with version 1.3.1 and the expected board.
 
 ## First USB installation
 
