@@ -8,11 +8,6 @@ Open firmware that times up to eight 5.8 GHz drone racing pilots from a single
 board. Use it as native RotorHazard nodes over USB, as FPVGate's multi-pilot
 receiver, or with the free browser lap timer. No RX5808 modules.
 
-Version **1.2.5** promotes the 1.2.4-rc.1 receiver runtime, with shared-frequency
-capture and RotorHazard peak-history fixes. FPVGate and direct RH share the
-receiver firmware; their complete host timing paths still differ. See
-[release notes](release/RELEASE_NOTES.md) for validation and known limits.
-
 [![Latest release](https://img.shields.io/github/v/release/LouisHitchcock/FPVGateC5MK?label=release&color=3987e5)](https://github.com/LouisHitchcock/FPVGateC5MK/releases/latest)
 [![Release date](https://img.shields.io/github/release-date/LouisHitchcock/FPVGateC5MK?label=released)](https://github.com/LouisHitchcock/FPVGateC5MK/releases/latest)
 [![Dashboard](https://img.shields.io/github/actions/workflow/status/LouisHitchcock/FPVGateC5MK/dashboard.yml?branch=main&label=dashboard)](https://c5mk.fpvgate.xyz)
@@ -48,6 +43,8 @@ so one small board does the job of a stack of RX5808 nodes.
 | **Band-power RSSI** | Power in a ~10 MHz band around each pilot, computed from raw I/Q, so the reading follows the whole FM signal |
 | **Hardware timestamps** | Every reading is stamped by the C5's clock, so USB, UART and host latency don't touch lap times |
 | **Native RotorHazard nodes** | Eight seats on one USB port using RH's standard node protocol, with crossing detection on the C5 |
+| **One filter, every timer** | The same 95 ms rolling median and pass-admission defaults over USB to RotorHazard and over UART to FPVGate |
+| **Status LED** | Shows waiting, connected, traffic and radio faults at a glance ([colours](docs/LED_QUICK_REFERENCE.md)) |
 | **Receive only** | The firmware never enables the transmitter, DAC or tone generation |
 
 ## Works with
@@ -63,13 +60,20 @@ One firmware covers every option: there is no separate USB or UART build.
 
 ## Get started
 
-You need an **ESP32-C5 board with a 5 GHz antenna**. The tested boards are the
-Waveshare ESP32-C5-Zero (`c5zero`) and the Seeed Studio XIAO ESP32-C5
-(`xiaoc5`).
+You need an **ESP32-C5 board with a 5 GHz antenna**. Each board has its own
+image, because the link pins differ:
+
+| Image | Board |
+|---|---|
+| `c5mkaio` | FPVGate C5MK AIO (XIAO ESP32-C5 on D6/D7, UART1) |
+| `xiaoc5` | Seeed Studio XIAO ESP32-C5 on D4/D5: DIY receivers and early AIOs |
+| `c5zero` | Waveshare ESP32-C5-Zero |
 
 1. **Flash.** Open the [FPVGate web flasher](https://fpvgate.xyz/c5.html#flasher)
-   and choose Multi Pilot for your board, or flash the files in
-   [`release/<board>/`](release/README.md).
+   and choose Multi Pilot for your board, or download your board's zip from the
+   [latest release](https://github.com/LouisHitchcock/FPVGateC5MK/releases/latest)
+   and flash it over the C5's USB port (see [`release/README.md`](release/README.md)).
+   Back up the flash before a full install.
 2. **Check.** Open **[c5mk.fpvgate.xyz](https://c5mk.fpvgate.xyz)**, press
    Connect and pick the C5. You should see your channels live.
 3. **Race.** Connect it to RotorHazard, FPVGate or the browser timer, as
@@ -97,9 +101,12 @@ Full guide: [docs/USB_ROTORHAZARD.md](docs/USB_ROTORHAZARD.md).
 
 ### FPVGate (UART)
 
-Wire the C5 to FPVGate's ESP32-S3 using the pins the RX5808 used, then set
-**Settings > Configuration > Receiver Module** to ESP32-C5. FPVGate's
-`docs/C5_MULTI_PILOT.md` is the user guide.
+The **FPVGate C5MK AIO** is already wired: flash the `c5mkaio` image. Its S3
+link runs on the XIAO C5's D6/D7 (C5 TX GPIO11, RX GPIO12).
+
+For your own build, wire the C5 to FPVGate's ESP32-S3 using the pins the RX5808
+used. Then set **Settings > Configuration > Receiver Module** to ESP32-C5.
+FPVGate's `docs/C5_MULTI_PILOT.md` is the user guide.
 
 | Host (XIAO ESP32-S3) | `c5zero` | `xiaoc5` |
 |---|---|---|
@@ -108,7 +115,8 @@ Wire the C5 to FPVGate's ESP32-S3 using the pins the RX5808 used, then set
 | 5V (VUSB) | 5V | 5V (VUSB) |
 | GND | GND | GND |
 
-921600 baud, 8N1, 3.3 V logic, no flow control.
+921600 baud, 8N1, 3.3 V logic, no flow control. Each image carries its board
+name, and FPVGate refuses to install an image built for different wiring.
 
 > [!IMPORTANT]
 > **Power the C5 from 5 V, not from the S3's 3V3 pin.** The C5's radio draws
@@ -135,31 +143,36 @@ uploaded.
 | [**VTX check**](https://c5mk.fpvgate.xyz/vtx/) | Find a transmitter's channel, check its centre frequency and compare its power with a saved reference (relative, not calibrated) |
 | **Advanced tools** | Receiver settings, console, CSV recording, raw I/Q captures and full-band sweeps of 5180–5917 MHz |
 
-![C5MK dashboard connected to a receiver, with eight pilot channels, an active R2 signal, peak hold and one large waterfall](docs/screenshots/dashboard-live.png)
+![Live dashboard: eight Raceband channels, six quads flying laps, live spectrum with peak hold and a scrolling waterfall (simulated signals)](docs/screenshots/dashboard-signals.gif)
+
+![Lap timer practice session with four pilots: lap clocks, last and best laps, and recent lap chips (simulated passes)](docs/screenshots/timer-practice.gif)
+
+The animations and screenshots here use **simulated receiver readings** played
+into the real pages: quads flying laps with noise, multipath fading and
+channel leakage. They show the interface, not RF measurements.
 
 <details>
-<summary><b>More screenshots</b> (simulated signals)</summary>
+<summary><b>More screenshots</b></summary>
 <br>
 
-These use simulated RSSI data and passes to show the interface; they are not
-RF measurements.
-
 <p>
-  <img src="docs/screenshots/dashboard-mobile.png" alt="Mobile dashboard with live spectrum and one waterfall, simulated signals" width="260">
+  <img src="docs/screenshots/dashboard-mobile.png" alt="Mobile dashboard with live spectrum and waterfall, simulated signals" width="260">
   <img src="docs/screenshots/timer-mobile.png" alt="Mobile lap timer with RSSI graph closed and question-mark help button" width="260">
   <img src="docs/screenshots/timer-rssi-mobile.png" alt="Mobile RSSI tuning with draggable entry and exit handles and number fields, simulated signals" width="260">
 </p>
 
 ![Desktop lap timer setup with four pilots beside session settings](docs/screenshots/timer-desktop.png)
 
-![Desktop timing view with four pilots in two columns and large clocks, simulated passes](docs/screenshots/timer-race-desktop.png)
+![Desktop RSSI graphs for four pilots with entry and exit thresholds and detected passes, simulated signals](docs/screenshots/timer-rssi-desktop.png)
+
+![Desktop practice results for four pilots with lap tables, best and average laps](docs/screenshots/timer-results-desktop.png)
 
 ![Connection screen with setup instructions, browser compatibility and troubleshooting](docs/screenshots/connect.png)
 
-See also the [expanded RSSI graphs](docs/screenshots/timer-rssi-desktop.png)
-and [results](docs/screenshots/timer-results-desktop.png).
-[docs/screenshots/README.md](docs/screenshots/README.md) explains how to
-regenerate them.
+A capture from a real receiver (firmware 1.2.3, a VTX on R2) is
+[here](docs/screenshots/dashboard-live.png).
+[docs/screenshots/README.md](docs/screenshots/README.md) explains how the
+images are generated.
 
 </details>
 
@@ -179,21 +192,43 @@ regenerate them.
 
 </details>
 
+## Latest release
+
+**C5MK 1.3.0** pairs with [FPVGate v1.9.0](https://github.com/LouisHitchcock/FPVGate/releases/tag/v1.9.0):
+
+- RotorHazard over USB and FPVGate over UART share one 95 ms rolling median
+  filter and the same pass-admission defaults. The wire protocol is unchanged.
+- A dedicated `c5mkaio` image for the FPVGate C5MK AIO.
+- The onboard status LED shows waiting, connected, traffic and radio faults.
+
+See the [release notes](https://github.com/LouisHitchcock/FPVGateC5MK/releases/tag/v1.3.0)
+for validation and known limits.
+
+**Coming next:** C5MK 1.3.1, the receiver for FPVGate v1.9.1, is a release
+candidate. It adds a factory serial number and on-demand health reporting.
+
 ## Updating
 
-Each release has ready-built firmware for both boards in
-[`release/<board>/`](release/README.md); see the
-[release notes](release/RELEASE_NOTES.md). The first flash over USB writes the
-full set (bootloader, partition table, OTA data and firmware).
+Each [release](https://github.com/LouisHitchcock/FPVGateC5MK/releases) has a
+ready-built zip for each board, with install and recovery notes. The first
+flash over USB writes the full set (bootloader, partition table, OTA data and
+firmware). Use esptool 5.1 or later, and back up the flash first.
 
 - **RotorHazard and your own timer:** flash later releases over USB the same
   way.
 - **FPVGate** (1.9.0-Multi-Alpha-3 and later) updates the C5 over the existing
-  link from **Settings > System > C5 Receiver Firmware**. The C5 rolls back if
-  the new firmware can't reach the gate. This needs C5MK 1.1.0 or later; older
-  C5s need one USB flash first.
+  link from **Settings > System > C5 Receiver Firmware**. Only use it while the
+  C5 is online and reports the matching board. The C5 rolls back if the new
+  firmware can't reach the gate. This needs C5MK 1.1.0 or later; older C5s
+  need one USB flash first.
 
-Use 1.2.3 or later for the fast USB signal stream.
+After any install, check the board identity, live RSSI, a deliberate test pass
+and a normal cold start.
+
+> [!NOTE]
+> One AIO lost RSSI after a cold start powered only from the S3's USB.
+> Entering C5 BOOT mode and then restarting the C5 brought it back. The cause
+> is still being investigated.
 
 <details>
 <summary><b>Build from source</b></summary>
@@ -237,11 +272,13 @@ them, about 1000 readings a second each. Boscam E7 and E8 are out of range.
 
 **Does it work with RotorHazard?**
 Yes, from 1.2.0. Plug the C5 into the RotorHazard computer over USB and it
-appears as eight standard RH nodes. Verified on the Waveshare C5-Zero; XIAO
-USB validation is pending. See [docs/USB_ROTORHAZARD.md](docs/USB_ROTORHAZARD.md).
+appears as eight standard RH nodes. From 1.3.0 it filters readings the same
+way as FPVGate. Verified on the Waveshare C5-Zero; XIAO USB validation is
+pending. See [docs/USB_ROTORHAZARD.md](docs/USB_ROTORHAZARD.md).
 
 **Which boards are supported?**
-The Waveshare ESP32-C5-Zero and Seeed Studio XIAO ESP32-C5 are tested.
+The Waveshare ESP32-C5-Zero, the Seeed Studio XIAO ESP32-C5 and the FPVGate
+C5MK AIO each have their own image.
 Porting to other ESP32-C5 boards with a 5 GHz antenna is covered in
 [docs/INTEGRATION_GUIDE.md](docs/INTEGRATION_GUIDE.md).
 
@@ -252,9 +289,10 @@ tested with a physical phone. iPhone and iPad can't connect over USB.
 
 **How accurate is it?**
 Readings are timestamped by the C5's own clock, so connection latency doesn't
-affect lap times. Single-quad races through FPVGate work. Lap accuracy against
-video hasn't been measured yet, and races with two or more real pilots are
-still to be run.
+affect lap times. Single-quad races through FPVGate work. 1.3.0's shared
+filter makes RotorHazard and FPVGate behave alike; it doesn't claim better
+timing accuracy. Lap accuracy against video hasn't been measured yet, and
+qualification with several real transmitters is still open.
 
 **What are the known limitations?**
 Image rejection, brief spikes after a hop, and some untested bands. They are
@@ -274,6 +312,7 @@ measured and explained in [docs/RF_RESEARCH.md](docs/RF_RESEARCH.md).
 | [RADIO_INTERNALS.md](docs/RADIO_INTERNALS.md) | How the firmware drives the C5's radio: I/Q dump engine, tuning, gain, the meter |
 | [RF_RESEARCH.md](docs/RF_RESEARCH.md) | Bench measurements: retune time, passband, image rejection, the path to 1 kHz |
 | [FPVGATE_INTEGRATION.md](docs/FPVGATE_INTEGRATION.md) | The FPVGate (ESP32-S3) side, as a reference host |
+| [STATUS_LED.md](docs/STATUS_LED.md), [LED_QUICK_REFERENCE.md](docs/LED_QUICK_REFERENCE.md) | The onboard status LED: patterns, board wiring and `node led on/off` |
 | [TESTING.md](docs/TESTING.md) | PC tests and hardware checks |
 | [LICENSING.md](docs/LICENSING.md), [PROVENANCE.md](docs/PROVENANCE.md) | The licence, and where each technical fact came from |
 
@@ -283,9 +322,10 @@ measured and explained in [docs/RF_RESEARCH.md](docs/RF_RESEARCH.md).
 ```text
 multipilot/                 the C5 firmware
   src/                      firmware source (ESP-IDF, C++), including the RotorHazard node endpoint (rh_usb.*)
-  test/                     PC tests: meter, framing, link protocol, RH node protocol, host library (no hardware)
+  test/                     PC tests: meter, filters, framing, link protocol, RH node protocol, host library (no hardware)
   tools/mp.py               USB console, recorder and raw-capture analysis
-  tools/capture_web.mjs     reproducible documentation screenshots with simulated receiver data
+  tools/capture_web.mjs     reproducible documentation screenshots and GIFs
+  tools/sim_rssi.mjs        simulated receiver readings for those captures (laps, noise, fading)
   web/index.html            responsive live dashboard (desktop Web Serial / Android WebUSB)
   web/timer/                browser lap timer with optional RSSI graph and touch threshold tuning
   web/vtx/                  standalone VTX channel, frequency and relative power check
@@ -294,7 +334,7 @@ host/                       the receiving side, for your own timer
   c5host/                   portable C++ library for the UART link and gate passes
   examples/esp32s3/         minimal ESP32-S3 host (PlatformIO, Arduino)
 docs/                       documentation and browser screenshots
-release/<board>/            ready-built firmware for the current release
+release/                    flashing guide and firmware packages (release zips are on GitHub)
 ```
 
 </details>
