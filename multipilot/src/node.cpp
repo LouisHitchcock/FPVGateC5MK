@@ -7,6 +7,7 @@
 
 #include "driver/uart.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -15,6 +16,7 @@
 #include "mbedtls/sha256.h"
 #include "nvs.h"
 #include "rh_usb.h"
+#include "status_led.h"
 
 // The link UART. Its own pins, so no boot or debug text ever reaches the S3.
 // On a XIAO-based FPVGate the link uses the old RX5808 pins, GPIO for GPIO:
@@ -139,6 +141,7 @@ int storedGain = -1;
 ViewSlot view[kViewSlots];
 int viewCount = 0;
 int64_t lastView = 0;
+int64_t lastGateCommand = -3000000;
 uint16_t viewSeq = 0;
 
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
@@ -203,6 +206,7 @@ bool usbByte(uint8_t byte) {
         textLen = sizeof text - 1;      // too long: not a command until the next '\n'
     }
     rh.feed(byte, nowMs);
+    statusled::activity();
     return true;
 }
 
@@ -329,6 +333,8 @@ void poll() {
         uint32_t before = core->reader.good;
         for (int i = 0; i < n; ++i) core->onByte((char)buf[i], nowUs());
         if (core->reader.good != before) {
+            lastGateCommand = esp_timer_get_time();
+            statusled::activity();
             isActive = true;
             confirmImage();
         }
@@ -342,6 +348,8 @@ void confirmImage() {
 }
 
 void step() {
+    statusled::update(enabled && !rhActive && esp_timer_get_time() - lastGateCommand < 2000000,
+                      core->state() == node::State::ErrRf);
     if (onTrial && esp_timer_get_time() >= kTrialUs) esp_restart();   // back to the previous image
     core->step(nowUs());
     if (core->gain() != storedGain) {
@@ -396,6 +404,9 @@ void console(char* args) {
         enabled = false;
         deactivate();
         hostlink::say("node: ignoring the S3\n");
+    } else if (!strcmp(sub, "led") && rest && (!strcmp(rest, "on") || !strcmp(rest, "off"))) {
+        statusled::enable(!strcmp(rest, "on"));
+        hostlink::say("node led %s (until reboot)\n", rest);
     } else if (!strcmp(sub, "echo")) {
         io.echo = rest && !strcmp(rest, "on");
         hostlink::say("node echo %s\n", io.echo ? "on" : "off");
@@ -425,16 +436,24 @@ void console(char* args) {
         char* v = rest ? strtok(rest, " ") : nullptr;
         if (v) d.mergeMs = (uint16_t)atoi(v);
         if (v && (v = strtok(nullptr, " "))) d.smoothMs = (uint16_t)atoi(v);
+        if (v && (v = strtok(nullptr, " "))) d.medianMs = (uint16_t)atoi(v);
         rh.setDetect(d);
-        hostlink::say("node detect: merge %u ms%s, smooth %u ms%s\n", d.mergeMs, d.mergeMs ? "" : " (off)",
-                      d.smoothMs, d.smoothMs ? "" : " (off)");
+        d = rh.detect();
+        hostlink::say("node detect: merge %u ms%s, smooth %u ms%s, median %u ms%s\n", d.mergeMs, d.mergeMs ? "" : " (off)",
+                      d.smoothMs, d.smoothMs ? "" : " (off)", d.medianMs,
+                      !d.medianMs ? " (off)" : rh.medianActive() ? "" : " (no memory: off)");
+        hostlink::say("node filter: required %u bytes, active %u, heap free %u low %u largest %u\n",
+                      (unsigned)(sizeof(rhusb::RssiFilter) * rhusb::kSeats), rh.medianActive() ? 1u : 0u,
+                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                      (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     } else if (!strcmp(sub, "cmd") && rest) {
         // Commands as if from the S3 (unframed payloads, ';' between them,
         // handled back to back like F then G on the UART), for bench tests.
         isActive = true;
         for (char* p = strtok(rest, ";"); p; p = strtok(nullptr, ";")) core->handle(p, nowUs());
     } else {
-        hostlink::say("node [on|off|echo on|off|map <dBlo> <dBhi>|alpha A|reject [rise hold quiet margin]|detect [merge smooth]|cmd <F,MHz|G,n|Q>]\n");
+        hostlink::say("node [on|off|led on|off|echo on|off|map <dBlo> <dBhi>|alpha A|reject [rise hold quiet margin]|detect [merge smooth]|cmd <F,MHz|G,n|Q>]\n");
     }
 }
 
