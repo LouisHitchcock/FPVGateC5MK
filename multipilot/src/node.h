@@ -4,6 +4,9 @@
 #ifndef MP_NODE_H
 #define MP_NODE_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "node_core.h"
 
 namespace nodelink {
@@ -26,6 +29,14 @@ void console(char* args);
 // called within a minute: done on the first valid command from the S3 or the
 // USB console.
 void confirmImage();
+
+// Writes raw bytes to the link UART TX for a passive device on that port (for
+// example an ESP-NOW bridge that forwards MSP frames to goggles). Refused
+// (returns false) while an FPVGate S3 has the link, so it can never interleave
+// with node traffic. Non-blocking: the bytes go into the UART TX ring buffer.
+bool relay(const uint8_t* data, size_t len);
+// Total bytes relayed since boot.
+uint32_t relayed();
 // A line for the USB status page.
 void describe(char* out, size_t cap);
 
