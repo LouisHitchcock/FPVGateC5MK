@@ -36,6 +36,8 @@ see [USB_ROTORHAZARD.md](USB_ROTORHAZARD.md) for its environment and command.
 USB and UART ownership switching still needs a physical board test. Passing
 the portable tests does not establish RF performance or USB driver behaviour.
 
+For the additional standalone browser suites, see [the developer test commands](DEVELOPMENT.md#testing).
+
 ## Linux serial integration (no Pi or C5 required)
 
 On Linux, with `g++`, Python 3, `pyserial` and `gevent` installed:
@@ -93,10 +95,10 @@ takes USB.
 From `multipilot`:
 
 ```text
-pio run -e c5zero -e xiaoc5
+pio run -e c5zero -e c5mkaio -e xiaoc5
 ```
 
-Both must build, and `check_sram` must report every symbol `ok`.
+All three must build, and `check_sram` must report every placement symbol `ok`. See [target selection](DEVELOPMENT.md#set-up-and-build).
 
 The ESP32-S3 host example, from `host/examples/esp32s3`:
 
@@ -143,7 +145,7 @@ and `node on` afterwards.
 ## Checklist after a change
 
 1. `bash test/run.sh` passes.
-2. Both C5 images build; the host example builds if `host/` changed.
+2. All three C5 environments build. Build the host example if `host/` changed.
 3. On hardware: 60 s with 8 pilots, ~1030 Hz per pilot, 0 gaps, 0 drops,
    0 bad records.
 4. `nodeprof` on the C5 if timing changed.

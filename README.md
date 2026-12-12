@@ -1,4 +1,4 @@
-> **C5MK 1.3.1** (release candidate) pairs with **FPVGate v1.9.1**: factory serial, on-demand health, safer OTA and the `c5mkaio` AIO image. See the [release notes](release/RELEASE_NOTES.md). Stable remains 1.2.6 until 1.3.1 is published.
+> **C5MK 1.3.1** (release candidate) pairs with **FPVGate v1.9.1**: factory serial, on-demand health, safer OTA and the `c5mkaio` AIO image. See the [release notes](release/RELEASE_NOTES.md). See [stable releases](https://github.com/LouisHitchcock/FPVGateC5MK/releases/latest) for the published version.
 
 # FPVGate C5MK
 
@@ -291,6 +291,12 @@ for USB/S3 connection, incoming traffic and radio errors. Use `node led off`
 to disable it until reboot.
 
 See the [LED colours and error quick reference](docs/LED_QUICK_REFERENCE.md).
+
+## Contribute
+
+External pull requests are welcome. Help improve the receiver, portable host library, browser tools or guides, or test a firmware change on your board. Start with the [contribution guide](CONTRIBUTING.md), [development setup](docs/DEVELOPMENT.md) and [architecture](docs/ARCHITECTURE.md).
+
+Browse [good first issues](https://github.com/LouisHitchcock/FPVGateC5MK/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), [help wanted](https://github.com/LouisHitchcock/FPVGateC5MK/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) and the [development roadmap](ROADMAP.md). Discuss ideas in [GitHub Discussions](https://github.com/LouisHitchcock/FPVGateC5MK/discussions) or coordinate testing in [Discord](https://discord.gg/XwammuWCCj). See [FPVGate](https://github.com/LouisHitchcock/FPVGate) for the host firmware and embedded race UI.
 
 ## Acknowledgements
 
