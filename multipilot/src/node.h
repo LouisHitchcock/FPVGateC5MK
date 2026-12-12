@@ -32,8 +32,8 @@ void confirmImage();
 
 // Writes raw bytes to the link UART TX for a passive device on that port (for
 // example an ESP-NOW bridge that forwards MSP frames to goggles). Refused
-// (returns false) while an FPVGate S3 has the link, so it can never interleave
-// with node traffic. Non-blocking: the bytes go into the UART TX ring buffer.
+// (returns false) while an FPVGate S3 has the link. Non-blocking: each call is
+// written into the UART TX ring buffer.
 bool relay(const uint8_t* data, size_t len);
 // Total bytes relayed since boot.
 uint32_t relayed();

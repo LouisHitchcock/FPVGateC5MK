@@ -627,12 +627,13 @@ void antLoad() {
     antExternal = v != 0;
     antApply();
 }
-void antSave() {
+bool antSave() {
     nvs_handle_t h;
-    if (nvs_open("mpnode", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_u8(h, "antext", antExternal ? 1 : 0);
-    nvs_commit(h);
+    if (nvs_open("mpnode", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_u8(h, "antext", antExternal ? 1 : 0);
+    if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
+    return err == ESP_OK;
 }
 }  // namespace
 #endif
@@ -767,10 +768,12 @@ void handle(char* line) {
         cmdSramTest();
 #if C5ZERO_ANT
     } else if (!strcmp(cmd, "ant")) {
-        if (arg && !strcmp(arg, "ext")) antExternal = true, antApply(), antSave();
-        else if (arg && !strcmp(arg, "int")) antExternal = false, antApply(), antSave();
+        bool saved = true;
+        if (arg && !strcmp(arg, "ext")) antExternal = true, antApply(), saved = antSave();
+        else if (arg && !strcmp(arg, "int")) antExternal = false, antApply(), saved = antSave();
         else if (arg) return say("ant: int|ext\n");
         say("ant %s\n", antExternal ? "external" : "internal");
+        if (!saved) say("ant err save\n");
 #endif
     } else if (!strcmp(cmd, "bp")) {
         // Link relay. "bp" alone reports the relay state; "bp <hex>" writes the
@@ -778,6 +781,7 @@ void handle(char* line) {
         // to 77 bytes). Used to pass MSP frames from the USB host to an ESP-NOW
         // bridge wired to the link pins.
         if (!arg) return say("bp relay %s %lu\n", nodelink::active() ? "busy" : "ready", (unsigned long)nodelink::relayed());
+        if (!arg[0] || (strlen(arg) & 1)) return say("bp err hex\n");
         uint8_t b[80];
         size_t n = 0;
         for (const char* p = arg; p[0] && p[1]; p += 2) {

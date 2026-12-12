@@ -528,9 +528,10 @@ namespace { uint32_t relayCount = 0; }
 
 bool relay(const uint8_t* data, size_t len) {
     if (isActive || !len) return false;
-    uart_write_bytes(kUart, data, len);
-    relayCount += len;
-    return true;
+    int written = uart_write_bytes(kUart, data, len);
+    if (written < 0) return false;
+    relayCount += (uint32_t)written;
+    return (size_t)written == len;
 }
 
 uint32_t relayed() { return relayCount; }
