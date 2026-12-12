@@ -1,0 +1,63 @@
+name: Contributor validation
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contributor-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    name: C5MK host and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: multipilot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run portable firmware and host tests
+        run: bash test/run.sh
+      - name: Run standalone browser tests
+        run: node --test test/test_dashboard_transport.mjs test/test_rssi_graph.mjs test/test_spectrum.mjs
+
+  build:
+    name: C5-Zero firmware and SRAM check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: multipilot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install PlatformIO Core
+        run: python -m pip install platformio==6.1.18
+      - name: Build c5zero with the link-time SRAM check
+        run: python -m platformio run -e c5zero
+      - name: Report image size
+        shell: bash
+        run: |
+          {
+            printf '### C5-Zero image\n\n'
+            printf '| Image | Bytes |\n| --- | ---: |\n'
+            printf '| firmware.bin | %s |\n' "$(wc -c < .pio/build/c5zero/firmware.bin)"
+          } >> "$GITHUB_STEP_SUMMARY"
