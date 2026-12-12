@@ -26,6 +26,10 @@
 #include "node.h"
 #include "radio.h"
 #include "status_led.h"
+#if C5ZERO_ANT
+#include "driver/gpio.h"
+#include "nvs.h"
+#endif
 
 using hostlink::say;
 
@@ -601,13 +605,49 @@ bool parsePilots(char* args) {
     return true;
 }
 
+#if C5ZERO_ANT
+// Waveshare ESP32-C5-Zero: GPIO26 drives the RF switch (low = ceramic antenna,
+// high = IPEX-1 connector). The choice is kept in NVS; the ceramic antenna stays
+// the default, so a board that never got the command behaves as before.
+namespace {
+constexpr gpio_num_t kAntSel = GPIO_NUM_26;
+bool antExternal = false;
+void antApply() {
+    gpio_reset_pin(kAntSel);
+    gpio_set_direction(kAntSel, GPIO_MODE_OUTPUT);
+    gpio_set_level(kAntSel, antExternal ? 1 : 0);
+}
+void antLoad() {
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open("mpnode", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "antext", &v);
+        nvs_close(h);
+    }
+    antExternal = v != 0;
+    antApply();
+}
+void antSave() {
+    nvs_handle_t h;
+    if (nvs_open("mpnode", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, "antext", antExternal ? 1 : 0);
+    nvs_commit(h);
+    nvs_close(h);
+}
+}  // namespace
+#endif
+
 void handle(char* line) {
     char* cmd = strtok(line, " ");
     if (!cmd) return;
     char* arg = strtok(nullptr, "");
     int iv = arg ? atoi(arg) : 0;
     if (!strcmp(cmd, "help")) {
-        say("status | regs | bp [hex] | scan on|off | scanmode fast|full | pilots rb|<MHz,...> | gain N | offset MHz | n N | settle us |\n"
+        say("status | regs | bp [hex] |"
+#if C5ZERO_ANT
+            " ant [int|ext] |"
+#endif
+            " scan on|off | scanmode fast|full | pilots rb|<MHz,...> | gain N | offset MHz | n N | settle us |\n"
             "alpha A | tune pll|full | dump direct|stock | bw 0|1 | timer | cmp [count] |\n"
             "noden N | nodeskip 0-3 | hopprof MHz [jump] [skip] | hopspikes MHz [count] [how] | bandshape MHz |\n"
             "capture MHz [n] | sramtest | node [diag|confirm-standalone|on|off|echo on|off|map lo hi|alpha A|reject ...|cmd ...]\n");
@@ -725,6 +765,13 @@ void handle(char* line) {
         cmdCapture(mhz, n);
     } else if (!strcmp(cmd, "sramtest")) {
         cmdSramTest();
+#if C5ZERO_ANT
+    } else if (!strcmp(cmd, "ant")) {
+        if (arg && !strcmp(arg, "ext")) antExternal = true, antApply(), antSave();
+        else if (arg && !strcmp(arg, "int")) antExternal = false, antApply(), antSave();
+        else if (arg) return say("ant: int|ext\n");
+        say("ant %s\n", antExternal ? "external" : "internal");
+#endif
     } else if (!strcmp(cmd, "bp")) {
         // Link relay. "bp" alone reports the relay state; "bp <hex>" writes the
         // bytes to the link UART (silent on success; one console line holds up
@@ -791,7 +838,10 @@ void scanCycle() {
 }
 
 void scanTask(void*) {
-    bool radioOk = bringUp();
+    bool radioOk = bringUp();   // NVS is initialised from here on
+#if C5ZERO_ANT
+    antLoad();
+#endif
     nodelink::begin(&nodeRadio, radioOk);
     say("FPVGate C5MK ready\n");
     printStatus();

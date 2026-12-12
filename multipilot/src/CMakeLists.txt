@@ -12,6 +12,12 @@ foreach(pin NODE_UART_TX_PIN NODE_UART_RX_PIN C5_RH_MEDIAN_MS BENCH_UART_RECOVER
     endif()
 endforeach()
 
+# Waveshare C5-Zero: RF switch between the ceramic antenna and the IPEX-1
+# connector on GPIO26 ("ant" console command).
+if(NODE_BOARD STREQUAL "c5zero")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE C5ZERO_ANT=1)
+endif()
+
 if(NODE_BOARD STREQUAL "xiaoc5" OR NODE_BOARD STREQUAL "c5mkaio")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE STATUS_LED_XIAO=1)
 endif()
