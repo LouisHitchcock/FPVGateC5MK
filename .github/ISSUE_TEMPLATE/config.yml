@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: FPVGate Discord
+    url: https://discord.gg/XwammuWCCj
+    about: Ask informal setup questions or coordinate firmware testing.
+  - name: FPVGate host firmware and embedded web UI
+    url: https://github.com/LouisHitchcock/FPVGate/issues
+    about: Report timer, race logic, storage and embedded browser UI issues here.
+  - name: C5MK discussions
+    url: https://github.com/LouisHitchcock/FPVGateC5MK/discussions
+    about: Discuss ideas or ask questions about using and developing C5MK.
