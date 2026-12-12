@@ -524,6 +524,17 @@ void poll() {
     if (n < 0) lastDriverError = ESP_FAIL;
 }
 
+namespace { uint32_t relayCount = 0; }
+
+bool relay(const uint8_t* data, size_t len) {
+    if (isActive || !len) return false;
+    uart_write_bytes(kUart, data, len);
+    relayCount += len;
+    return true;
+}
+
+uint32_t relayed() { return relayCount; }
+
 void confirmImage() {
     if (!onTrial) return;
     if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) onTrial = false;
