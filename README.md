@@ -22,6 +22,7 @@ receiver, or with the free browser lap timer. No RX5808 modules.
 **[Flash firmware](https://fpvgate.xyz/c5.html#flasher)** ·
 **[RotorHazard setup](docs/USB_ROTORHAZARD.md)** ·
 **[Docs](#documentation)** ·
+**[Contribute](#contribute)** ·
 **[FAQ](#faq)**
 
 <br>
@@ -338,6 +339,12 @@ release/                    flashing guide and firmware packages (release zips a
 ```
 
 </details>
+
+## Contribute
+
+External pull requests are welcome. Help improve the receiver, portable host library, browser tools or guides, or test a firmware change on your board. Start with the [contribution guide](CONTRIBUTING.md), [development setup](docs/DEVELOPMENT.md) and [architecture](docs/ARCHITECTURE.md).
+
+Browse [good first issues](https://github.com/LouisHitchcock/FPVGateC5MK/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), [help wanted](https://github.com/LouisHitchcock/FPVGateC5MK/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) and the [development roadmap](ROADMAP.md). Discuss ideas in [GitHub Discussions](https://github.com/LouisHitchcock/FPVGateC5MK/discussions) or coordinate testing in [Discord](https://discord.gg/XwammuWCCj). See [FPVGate](https://github.com/LouisHitchcock/FPVGate) for the host firmware and embedded race UI.
 
 ## Acknowledgements
 
