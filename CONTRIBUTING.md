@@ -32,6 +32,13 @@ python -m platformio run -e c5zero
 
 Select `c5mkaio` or `xiaoc5` if appropriate for your receiver and wiring. See [architecture](docs/ARCHITECTURE.md) for the scan task and link, and [testing](docs/TESTING.md) for host and bench workflows. Firmware is in `multipilot/src/`, the browser tools are in `multipilot/web/`, and the portable UART host reference is in `host/c5host/`.
 
+## Code style, comments and documentation
+
+- **Match nearby style:** Follow the conventions of the file you are editing and respect `.editorconfig`. Do not reformat untouched lines in a functional pull request.
+- **Comments explain why, not what:** Add concise comments to explain why non-obvious code exists (RF/radio quirks, scan-cadence or SRAM/IRAM constraints, UART/USB ownership, clock rollover or wire compatibility). Avoid narrating obvious code or leaving commented-out dead code.
+- **Plain, clean prose:** Do not use emojis or em dashes in code, comments or documentation. Use British English in newly written documentation.
+- **Keep docs in sync:** Update the relevant guide and fixtures in the same pull request when changing behaviour, link protocol, USB modes, build targets or browser tools. Link to existing guides rather than duplicating command lists.
+
 ## Validate and submit
 
 1. Follow the style of nearby source and keep the change scoped. Update the current guide or contract if behaviour changes. For a protocol change, include byte-level fixtures and consider existing host and receiver versions.
