@@ -1,0 +1,101 @@
+name: Contributor validation
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contributor-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    name: C5MK host and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: multipilot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run portable firmware and host tests
+        run: bash test/run.sh
+      - name: Run standalone browser tests
+        run: node --test test/test_dashboard_transport.mjs test/test_rssi_graph.mjs test/test_spectrum.mjs
+
+  build:
+    name: ${{ matrix.board }} firmware and SRAM check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [c5zero, c5mkaio]
+    env:
+      BUILD_BOARD: ${{ matrix.board }}
+    defaults:
+      run:
+        working-directory: multipilot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install PlatformIO Core
+        run: python -m pip install platformio==6.1.18
+      - name: Build receiver with the link-time SRAM check
+        run: python -m platformio run -e "$BUILD_BOARD"
+      - name: Package experimental PR firmware artefact and report size
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          SHORT_SHA="${HEAD_SHA:0:8}"
+          STAGE="pr-artifact/${BUILD_BOARD}"
+          mkdir -p "$STAGE"
+          cp ".pio/build/$BUILD_BOARD/firmware.bin" "$STAGE/firmware.bin"
+          (
+            cd "$STAGE"
+            sha256sum firmware.bin > SHA256SUMS.txt
+          )
+          cat > "$STAGE/BUILD_INFO.txt" <<EOF
+          EXPERIMENTAL PULL REQUEST FIRMWARE - NOT AN OFFICIAL RELEASE
+          Repository: ${GITHUB_REPOSITORY}
+          Pull Request: #${PR_NUMBER}
+          Board: ${BUILD_BOARD}
+          Commit: ${HEAD_SHA}
+          Built (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          Use for bench testing this pull request only. Keep a known-good official
+          release image available for recovery before flashing.
+          EOF
+          {
+            printf '### %s experimental PR image (`%s`)\n\n' "$BUILD_BOARD" "$SHORT_SHA"
+            printf '> **Experimental pull request build — not an official release.** For testing PR #%s only.\n\n' "$PR_NUMBER"
+            printf '| Image | Bytes | SHA-256 |\n| --- | ---: | --- |\n'
+            bytes="$(wc -c < "$STAGE/firmware.bin")"
+            digest="$(sha256sum "$STAGE/firmware.bin" | awk '{print $1}')"
+            printf '| `firmware.bin` | %s | `%s` |\n' "$bytes" "$digest"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload experimental PR firmware artefact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: experimental-pr-${{ github.event.pull_request.number }}-${{ matrix.board }}
+          path: multipilot/pr-artifact/${{ matrix.board }}
+          retention-days: 7
+          if-no-files-found: error

@@ -1,0 +1,34 @@
+name: "Build or flash problem"
+description: "Get help with a compile, filesystem or upload failure."
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Use this repository for the C5 receiver, direct USB RotorHazard node and C5MK browser tools. For FPVGate’s S3 or embedded web UI, see [FPVGate](https://github.com/LouisHitchcock/FPVGate/issues). For a shared link issue, include both versions and the transport. Remove credentials and identifying details from attachments.
+  - type: textarea
+    id: command
+    attributes:
+      label: "Command and first error"
+      description: "Paste the command or IDE action and the first relevant error. Say whether compilation, packaging or upload failed."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Version or commit"
+      description: "Include both S3 and C5 firmware versions for a report involving the UART link, if known."
+  - type: input
+    id: environment
+    attributes:
+      label: "Target, OS and toolchain"
+      description: "Include the PlatformIO environment, host OS and PlatformIO version if known."
+  - type: textarea
+    id: setup
+    attributes:
+      label: "Board and setup"
+      description: "C5 board or build target, host and UART, direct USB or browser transport. Include OS, browser or RotorHazard version if relevant."
+  - type: textarea
+    id: log
+    attributes:
+      label: "Additional output"
+      description: "Include a short excerpt around the error, or attach a redacted log."

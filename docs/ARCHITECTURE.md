@@ -18,6 +18,14 @@ RH is the race controller. See [USB_ROTORHAZARD.md](USB_ROTORHAZARD.md).
 | Link | UART1, 921600 baud 8N1 (pins per board, see the README) | Serial1, GPIO5 RX / GPIO4 TX (XIAO D4/D3) |
 | Dev link | Native USB: flashing, `mp.py` console, dashboard | Wi-Fi web app, OTA |
 
+## Firmware start-up and boundaries
+
+[`app_main`](../multipilot/src/main.cpp) brings up the host link and status LEDs, then starts the scan task. The scan task manages capture and diagnostic modes. [Radio setup](../multipilot/src/radio.cpp) initialises NVS and the RF path. [Node runtime](../multipilot/src/node.cpp) owns the selected link mode and stores gain in NVS. Scheduled slots and timestamped records live in [the portable node core](../multipilot/src/node_core.cpp). [Transport](../multipilot/src/link.cpp) and [the USB node](../multipilot/src/rh_usb.cpp) handle the console, host UART and direct RotorHazard modes.
+
+The I/Q dump reserves a bank of SRAM. [The build check](../multipilot/check_sram.py) rejects static allocations crossing that boundary and checks the RF symbols required by the implementation. [Radio internals](RADIO_INTERNALS.md) explains the IDF pin, timing-sensitive operations and bench checks. [Development](DEVELOPMENT.md#set-up-and-build) explains the board-specific environments and why the AIO and legacy XIAO images differ.
+
+The [portable host library](../host/c5host) provides a reference UART implementation. The [browser tools](../multipilot/web) use USB from the browser through [the dashboard transport](../multipilot/web/dashboard-transport.js), separate from FPVGate’s embedded frontend.
+
 ## Data flow
 
 ```text
@@ -92,4 +100,5 @@ because the two clocks wrap at different points.
 | How the radio is driven | [RADIO_INTERNALS.md](RADIO_INTERNALS.md) |
 | What was measured about the C5's RF | [RF_RESEARCH.md](RF_RESEARCH.md) |
 | FPVGate side: link, lap detection, races, config, UI | [FPVGATE_INTEGRATION.md](FPVGATE_INTEGRATION.md) |
+| Developer setup and commands | [DEVELOPMENT.md](DEVELOPMENT.md) |
 | Tests and hardware checks | [TESTING.md](TESTING.md) |
