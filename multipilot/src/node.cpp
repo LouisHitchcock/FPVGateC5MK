@@ -258,6 +258,9 @@ struct RhPort : rhusb::Port {
         apply(mhz);
     }
     void apply(const uint16_t* mhz) {
+#if NODE_RH_UART
+        pendingFreq = false;   // a newer write supersedes one held from a visit
+#endif
         char payload[64];
         size_t used = (size_t)snprintf(payload, sizeof payload, "P");
         for (unsigned i = 0; i < rhusb::kSeats; ++i)
@@ -682,16 +685,15 @@ void step() {
     }
 #endif
     ++nodeSteps;
-#if NODE_RH_UART
-    if (pendingFreq) {
-        pendingFreq = false;
-        rhPort.apply(pendingMhz);
-    }
-#endif
     statusled::update(enabled && !rhActive && esp_timer_get_time() - lastGateCommand < 2000000,
                       core->state() == node::State::ErrRf);
     if (onTrial && esp_timer_get_time() >= kTrialUs) esp_restart();   // back to the previous image
     core->step(nowUs());
+#if NODE_RH_UART
+    // A write read during this cycle's visits takes effect as the cycle ends,
+    // before poll() can apply a newer one directly (apply() clears the flag).
+    if (pendingFreq) rhPort.apply(pendingMhz);
+#endif
     if (core->gain() != storedGain) {
         storedGain = core->gain();
         saveGain(storedGain);
