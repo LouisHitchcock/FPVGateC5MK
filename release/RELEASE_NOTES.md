@@ -29,6 +29,10 @@ everything since then, including 1.3.0.
 - **Waveshare C5-Zero GPIO11/12 variant.** A new build env,
   `c5zero_gpio11_12`, for C5-Zero boards wired to UART1 on GPIO11/12. It
   reports board `c5zero1112`. See [C5ZERO_GPIO11_12.md](../docs/C5ZERO_GPIO11_12.md).
+- **Android Chrome WebUSB fix.** Chrome 138+ on Android exposes
+  `navigator.serial` for Bluetooth RFCOMM only, which hid wired ESP32-C5
+  boards (`303A:1001`). Both the browser lap timer and dashboard now prefer
+  WebUSB on Android (#6).
 
 Bench-only UART diagnostics are compiled out of release builds
 (`BENCH_TX_PAD_CYCLE`, `BENCH_UART_RECOVERY`).

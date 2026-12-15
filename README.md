@@ -1,4 +1,4 @@
-> **C5MK 1.3.1** (release candidate) pairs with **FPVGate v1.9.1**: factory serial, on-demand health, safer OTA and the `c5mkaio` AIO image. See the [release notes](release/RELEASE_NOTES.md). See [stable releases](https://github.com/LouisHitchcock/FPVGateC5MK/releases/latest) for the published version.
+> **C5MK 1.3.1** pairs with **FPVGate v1.9.1**: factory serial, on-demand health, safer OTA and the `c5mkaio` AIO image. See the [release notes](release/RELEASE_NOTES.md) and [releases](https://github.com/LouisHitchcock/FPVGateC5MK/releases/latest).
 
 # FPVGate C5MK
 
