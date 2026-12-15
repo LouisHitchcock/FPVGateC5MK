@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { transportKind } from "../web/c5mk-link.js";
 import { UsbSerialPort, requestReceiver, knownReceivers, watchReceivers, receiverProblem } from "../web/dashboard-transport.js";
 
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -73,6 +74,27 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis,"window");
 Object.defineProperty(globalThis,"window",{value:{isSecureContext:true},configurable:true});
 useNavigator({userAgent:"iPhone"});
 assert.match(receiverProblem(),/iPhones and iPads/);
+
+// Chrome 138+ on Android exposes navigator.serial (Bluetooth RFCOMM only) alongside
+// navigator.usb; prefer WebUSB for wired ESP32-C5 on Android, Serial on desktop.
+useNavigator({serial, usb, userAgent:"Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/138.0.0.0 Mobile"});
+assert.equal(transportKind(), "usb");
+assert.ok((await requestReceiver()) instanceof UsbSerialPort);
+assert.equal((await knownReceivers()).length, 1);
+assert.ok((await knownReceivers())[0] instanceof UsbSerialPort);
+
+useNavigator({serial, usb, userAgentData:{platform:"Android"}, userAgent:"Mozilla/5.0"});
+assert.equal(transportKind(), "usb");
+assert.ok((await requestReceiver()) instanceof UsbSerialPort);
+
+useNavigator({serial, usb, userAgentData:{platform:"Windows"}, userAgent:"Mozilla/5.0 (Windows NT 10.0; Win64; x64)"});
+assert.equal(transportKind(), "serial");
+assert.equal(await requestReceiver(), desktopPort);
+assert.deepEqual(await knownReceivers(), [desktopPort]);
+
+useNavigator({serial, userAgent:"Mozilla/5.0 (Linux; Android 15)"});
+assert.equal(transportKind(), "serial");
+
 if (originalNavigator) Object.defineProperty(globalThis,"navigator",originalNavigator); else delete globalThis.navigator;
 if (originalWindow) Object.defineProperty(globalThis,"window",originalWindow); else delete globalThis.window;
 console.log("Dashboard transport: desktop serial, Android CDC setup, capture bytes, writes, cancellation, reconnection and error cleanup passed");
