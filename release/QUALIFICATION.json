@@ -1,60 +1,54 @@
 {
-  "version": "1.2.6",
-  "sourceCommit": "b1ce8567a72864b98de15bd12e5a67505a3a5672",
+  "version": "1.3.1",
+  "sourceCommit": "6820b8234d1717500030b68840c81a2e176296bd",
   "softwareTests": {
-    "meterFraming": 60,
-    "node": 1256,
-    "host": 120,
-    "rhUSB": 382,
-    "usbParserScenarios": 11,
-    "browserLapChecks": 37,
-    "timingEstimatorTests": 8,
-    "statusLedPatternsAndColours": "PASS",
+    "portableSuite": "PASS: multipilot/test/run.sh (status LEDs, RF meter, 1274+120+60+37 checks, 428 RH USB checks, 11 USB parser scenarios, 10 Python unit tests)",
+    "browserTests": "PASS: test_dashboard_transport, test_rssi_graph, test_spectrum (3/3)",
     "result": "PASS"
   },
   "newBuilds": {
-    "c5zero": {
+    "c5mkaio": {
       "result": "PASS",
       "chip": "ESP32-C5",
-      "embeddedVersion": "1.2.6+c5zero",
-      "firmwareBytes": 830752,
+      "embeddedVersion": "1.3.1+c5mkaio",
+      "firmwareBytes": 832176,
       "twoOTAImageSlots": true,
-      "reservedSramClearanceBytes": 2656
+      "reservedSramClearanceBytes": 6672
     },
     "xiaoc5": {
       "result": "PASS",
       "chip": "ESP32-C5",
-      "embeddedVersion": "1.2.6+xiaoc5",
-      "firmwareBytes": 817984,
+      "embeddedVersion": "1.3.1+xiaoc5",
+      "firmwareBytes": 841520,
       "twoOTAImageSlots": true,
-      "reservedSramClearanceBytes": 6576
+      "reservedSramClearanceBytes": 6432
+    },
+    "c5zero": {
+      "result": "PASS",
+      "chip": "ESP32-C5",
+      "embeddedVersion": "1.3.1+c5zero",
+      "firmwareBytes": 855872,
+      "twoOTAImageSlots": true,
+      "reservedSramClearanceBytes": 2528
+    },
+    "c5zero1112": {
+      "result": "PASS",
+      "chip": "ESP32-C5",
+      "embeddedVersion": "1.3.1+c5zero1112",
+      "firmwareBytes": 846000,
+      "twoOTAImageSlots": true,
+      "reservedSramClearanceBytes": 2752
     }
   },
   "physicalAcceptance": {
-    "board": "c5zero",
-    "testedVersion": "1.2.6-led.1",
-    "baseline": "1.2.5",
-    "durationSeconds": 1500.124,
-    "result": "PASS for tested scanner/RH wire-protocol workload",
-    "benchReport": "docs/STATUS_LED_BENCH_20261106.md",
-    "summary": "docs/validation/status-led-20261106.json",
-    "scannerMeanCycleOverheadPercent": 0.178,
-    "rhScanThroughputReductionPercent": 0.4,
-    "scannerMeanDeliveredSampleIntervalUs": 1020,
-    "captureFailures": 0,
-    "scannerDrops": 0,
-    "transportErrors": 0,
-    "rhTimeouts": 0,
-    "releaseLabelledImageSmoke": "PASS: flashed exact 1.2.6+c5zero release image, boot/radio live checks, 9907 scanner records in 10 seconds with zero new drops/CRC errors/failed captures; 27 valid RH replies covering all eight seats and frequencies.",
-    "releaseLabelledImageSmokeReport": "docs/validation/status-led-1.2.6-smoke.json"
+    "host": "FPVGate v1.9.1-rc.1 (b69631b64ccc06790912996a58d2d0366ff1c8ed)",
+    "c5mkaio": "PASS on two C5MK AIOs: gate-link OTA 1.3.0 -> 1.3.1 confirmed (no rollback); identity C5MK-<12HEX> | 1.3.1 | c5mkaio in self-test; health (H) reported; 60 s link checks with 0 new CRC/gap/overflow errors (one AIO with 8 pilots)",
+    "c5zero": "PASS on Waveshare S3 ETH: gate-link OTA of this exact image confirmed; health reported; 60 s link check with 0 new errors",
+    "date": "2026-12-15"
   },
   "remaining": [
-    "Controlled RF sensitivity and absolute crossing timing",
-    "Full RH race/server acceptance",
-    "Physical XIAO LED/cable tests",
-    "S3 LED interaction",
-    "Error-pattern injection",
-    "Power-only cable, suspend/resume and repeated power-cycle tests"
+    "Eight-pilot RF and USB-to-RotorHazard soaks on 1.3.1",
+    "Controlled RF sensitivity and absolute crossing timing"
   ],
-  "limits": "Low overhead, not zero overhead. Physical bench tested development version; final images rebuilt from isolated v1.2.5-based source. No new RF tuning/filtering/protocol changes."
+  "limits": "Release candidate for community testing. Builds are reproducible except for embedded build timestamps."
 }

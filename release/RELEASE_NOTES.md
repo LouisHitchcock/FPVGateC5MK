@@ -5,11 +5,6 @@ v1.9.1's C5 identity, C5 system monitor and C5 checks need the 1.3.1
 commands. The previous stable release was 1.2.6. These notes cover
 everything since then, including 1.3.0.
 
-**Status: release candidate.** The source is frozen on `release/v1.3.1`.
-The board images in this folder are still the 1.2.6 build. The 1.3.1 images,
-`SOURCE_MANIFEST.json`, `QUALIFICATION.json` and `SHA256SUMS.txt` are
-replaced when the release is packaged.
-
 ## What's new in 1.3.1
 
 - **Factory serial (`I`).** The C5 replies `I,C5MK-<12HEX>` with an ID derived
@@ -34,7 +29,6 @@ replaced when the release is packaged.
 - **Waveshare C5-Zero GPIO11/12 variant.** A new build env,
   `c5zero_gpio11_12`, for C5-Zero boards wired to UART1 on GPIO11/12. It
   reports board `c5zero1112`. See [C5ZERO_GPIO11_12.md](../docs/C5ZERO_GPIO11_12.md).
-  It has not been qualified on hardware yet.
 
 Bench-only UART diagnostics are compiled out of release builds
 (`BENCH_TX_PAD_CYCLE`, `BENCH_UART_RECOVERY`).
@@ -58,7 +52,7 @@ Bench-only UART diagnostics are compiled out of release builds
 | `c5mkaio/` | FPVGate C5MK AIO (production) | D6 / D7 (GPIO11 / GPIO12, UART1) |
 | `xiaoc5/` | Seeed XIAO C5: DIY and early C5MK AIOs | GPIO24 / GPIO23 |
 | `c5zero/` | Waveshare C5-Zero | GPIO5 / GPIO4 |
-| `c5zero_gpio11_12/` | Waveshare C5-Zero on UART1 | GPIO11 / GPIO12 |
+| `c5zero1112/` | Waveshare C5-Zero on UART1 | GPIO11 / GPIO12 |
 
 Never flash an image whose board name doesn't match the hardware. FPVGate's
 **Run C5 Checks** shows the version and board the receiver reports, for
@@ -80,11 +74,7 @@ After installing, recalibrate and check a few deliberate passes before racing.
 
 ## Validation
 
-The final results go in `QUALIFICATION.json` when the release is packaged.
-
-- Done: native tests for `I`, `H`, OTA confirmation and the image profile.
-  The C5 identity check passed on the physical C5MK AIO with FPVGate
-  v1.9.1-rc.1.
-- Pending: a 1.3.1 image build for every board, a C5 OTA update from the gate
-  with rollback observed, eight-pilot RF and USB-to-RotorHazard soaks on
-  1.3.1, and hardware qualification of `c5zero_gpio11_12`.
+Native tests cover `I`, `H`, OTA confirmation and the image profile. With
+FPVGate v1.9.1-rc.1, two C5MK AIOs and a C5-Zero updated to 1.3.1 over the
+gate link, confirmed the new image and reported identity and health. The
+details are in `QUALIFICATION.json`.

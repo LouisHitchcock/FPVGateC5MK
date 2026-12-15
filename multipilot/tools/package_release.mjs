@@ -1,5 +1,6 @@
-// After building both targets: node multipilot/tools/package_release.mjs 1.2.3
+// After building every release env: node multipilot/tools/package_release.mjs 1.2.3
 // Validates all images before replacing release/<board> and staging GH assets.
+// Folders use the board name the C5 reports, which is what FPVGate downloads.
 import { readFile, mkdir, copyFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -11,8 +12,9 @@ const assets = new URL(`.dev/release-v${version}/`, root);
 const names = ['bootloader.bin', 'firmware.bin', 'ota_data_initial.bin', 'partitions.bin'];
 const pending = [];
 const hashes = [];
-for (const board of ['c5zero', 'xiaoc5']) {
-  const build = new URL(`multipilot/.pio/build/${board}/`, root);
+const boards = {c5mkaio: 'c5mkaio', xiaoc5: 'xiaoc5', c5zero: 'c5zero', c5zero_gpio11_12: 'c5zero1112'};
+for (const [env, board] of Object.entries(boards)) {
+  const build = new URL(`multipilot/.pio/build/${env}/`, root);
   const files = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(new URL(name, build))])));
   for (const name of ['bootloader.bin', 'firmware.bin']) {
     assert.equal(files[name][0], 0xe9, `${board}/${name}: image magic`);
@@ -40,6 +42,7 @@ for (const board of ['c5zero', 'xiaoc5']) {
   console.log(`Validated ${board}: ${version}, ESP32-C5, OTA slots and image sizes`);
 }
 await mkdir(assets, {recursive: true});
+for (const board of Object.values(boards)) await mkdir(new URL(`release/${board}/`, root), {recursive: true});
 for (const p of pending) {
   await copyFile(p.source, p.dest);
   await copyFile(p.source, p.asset);
