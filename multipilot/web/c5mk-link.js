@@ -44,9 +44,14 @@ export function crc16x25(b, start, end) {
 }
 
 // Which way this browser can reach the C5, or null.
+// Chrome 138+ on Android exposes navigator.serial for Bluetooth RFCOMM only,
+// not wired USB serial, so prefer WebUSB on Android when available.
 export function transportKind() {
-  if ("serial" in navigator) return "serial";
-  if ("usb" in navigator) return "usb";
+  const android = navigator.userAgentData?.platform === "Android"
+    || /Android/i.test(navigator.userAgent || "");
+  if (android && "usb" in navigator && navigator.usb) return "usb";
+  if ("serial" in navigator && navigator.serial) return "serial";
+  if ("usb" in navigator && navigator.usb) return "usb";
   return null;
 }
 

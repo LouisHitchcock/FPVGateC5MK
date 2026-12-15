@@ -1,22 +1,84 @@
-# C5MK v1.2.6
+# C5MK v1.3.1
 
-Adds onboard receiver status LEDs to the 1.2.5 receiver runtime:
+Receiver firmware for **FPVGate v1.9.1**. Install it with that gate release:
+v1.9.1's C5 identity, C5 system monitor and C5 checks need the 1.3.1
+commands. The previous stable release was 1.2.6. These notes cover
+everything since then, including 1.3.0.
 
-- Waveshare C5-Zero: amber waiting pulse, solid green connection, cyan traffic blink, red double flash for radio failure.
-- XIAO C5: the same patterns on its single yellow LED.
-- `node led off` / `node led on` control the LED until reboot.
-- USB host detection distinguishes a live data connection from power-only cables without requiring RH to open the port. S3 commands also indicate a connection, with a 2-second timeout.
+## What's new in 1.3.1
 
-Uses the manufacturer's GPIO27 WS2812B wiring on C5-Zero and GPIO27 active-low LED on XIAO C5. No RF tuning, gain, filtering, crossing calculation, protocol format or partition layout changes. Unrelated raw-RSSI diagnostics are excluded.
+- **Factory serial (`I`).** The C5 replies `I,C5MK-<12HEX>` with an ID derived
+  from its eFuse MAC. FPVGate shows it in self-test and Diagnostics, and
+  production tools record it.
+- **On-demand health (`H`).** The C5 reports uptime, heap, die temperature,
+  reset reason, scan cycles and RF/UART error counts. This feeds the C5
+  System Monitor in FPVGate's Diagnostics.
+- **Link health in status.** `S` lines gain a `<heard>` count of the
+  command lines the C5 has received since boot. If the count stops rising
+  while the host keeps sending, the C5 can't hear the host. Hosts that read
+  six fields ignore it.
+- **Safer OTA updates.** A new image is only confirmed once the host has
+  actually queried it over UART, or once you confirm it deliberately with
+  `node confirm-standalone` on a C5 that runs without a host. Otherwise
+  it rolls back. Before switching OTA slots, the C5 also checks that the
+  staged image was built for the same board, so a `xiaoc5` image can't
+  replace a `c5mkaio` one.
+- **UART fault counters.** `node diag` reports FIFO overflows,
+  buffer-full, frame and parity errors and the last driver error. UART
+  driver setup failures are reported instead of being ignored.
+- **Waveshare C5-Zero GPIO11/12 variant.** A new build env,
+  `c5zero_gpio11_12`, for C5-Zero boards wired to UART1 on GPIO11/12. It
+  reports board `c5zero1112`. See [C5ZERO_GPIO11_12.md](../docs/C5ZERO_GPIO11_12.md).
+- **Android Chrome WebUSB fix.** Chrome 138+ on Android exposes
+  `navigator.serial` for Bluetooth RFCOMM only, which hid wired ESP32-C5
+  boards (`303A:1001`). Both the browser lap timer and dashboard now prefer
+  WebUSB on Android (#6).
+
+Bench-only UART diagnostics are compiled out of release builds
+(`BENCH_TX_PAD_CYCLE`, `BENCH_UART_RECOVERY`).
+
+## From 1.3.0
+
+- **`c5mkaio` board image.** The C5MK AIO PCB routes the S3 link to the
+  XIAO C5's D6/D7 on UART1, so it has its own image and board name.
+  `xiaoc5` (D4/D5) is now the legacy wiring for early AIOs and DIY XIAO C5
+  receivers. FPVGate refuses an image built for the other wiring.
+- **One filter for USB and UART.** Direct USB to RotorHazard and UART to
+  FPVGate share the same filter. It is a 95 ms running median with merge
+  300 ms, plus jump admission (rise 30 / hold 90 / quiet 100 ms, margin 16 on
+  RotorHazard's 8-bit scale). The protocol 3 wire format is unchanged.
+- Backup instructions use the detected flash size.
+
+## Images
+
+| Directory | Board | C5 UART TX / RX |
+| --- | --- | --- |
+| `c5mkaio/` | FPVGate C5MK AIO (production) | D6 / D7 (GPIO11 / GPIO12, UART1) |
+| `xiaoc5/` | Seeed XIAO C5: DIY and early C5MK AIOs | GPIO24 / GPIO23 |
+| `c5zero/` | Waveshare C5-Zero | GPIO5 / GPIO4 |
+| `c5zero1112/` | Waveshare C5-Zero on UART1 | GPIO11 / GPIO12 |
+
+Never flash an image whose board name doesn't match the hardware. FPVGate's
+**Run C5 Checks** shows the version and board the receiver reports, for
+example `1.3.1 (c5mkaio)`.
+
+## Installing
+
+- **From the gate (recommended):** with FPVGate v1.9.1, open **Configuration >
+  Firmware & backup > C5 receiver firmware** and choose the
+  `<board>-firmware.bin` for your board. The gate refuses an image built for
+  other wiring.
+  A C5 on firmware older than 1.1.0 needs a USB install first.
+- **Over USB:** use the [FPVGate web flasher](https://fpvgate.xyz/c5.html#flasher),
+  or esptool 5.1 or later from the board's directory. See
+  [INSTALL.md](INSTALL.md). Back up the full flash first. Writes that skip
+  0x9000 keep NVS settings.
+
+After installing, recalibrate and check a few deliberate passes before racing.
 
 ## Validation
 
-Both board builds, SRAM guards and portable tests are recorded in QUALIFICATION.json; source and artifact hashes are in SOURCE_MANIFEST.json.
-
-A 25-minute physical Waveshare A/B test compared 1.2.5 with the same LED runtime under its development version. Each image ran 6.25 minutes scanning eight frequencies and 6.25 minutes polling eight native RH seats. Both had zero scanner drops, CRC errors or failed captures; RH had zero reply errors, timeouts or seat mismatches. Scanner sample cadence was unchanged at 1.020 ms. Mean scanner work increased by 1.67 us (0.178%), and RH scan throughput was about 0.4% lower. This is low overhead, not zero overhead.
-
-See the [bench report](../docs/STATUS_LED_BENCH_20261106.md) and [LED guide](../docs/STATUS_LED.md). The test used an RH wire-protocol harness, not a full RH race or controlled RF input. It does not establish sensitivity or absolute crossing accuracy. Physical XIAO LED/cable checks, S3 LED interaction, error-pattern injection and repeated power-cycle tests remain pending. Previous 1.2.5 validation applies to unchanged RF/protocol functions, not the new LED scheduler.
-
-## Installation
-
-Use your matching board package and INSTALL.md. Firmware 1.1.0+ retains the same two OTA slots and supports FPVGate application updates. This release does not automatically replace the receiver version locked for FPVGate 1.9.0 qualification.
+Native tests cover `I`, `H`, OTA confirmation and the image profile. With
+FPVGate v1.9.1-rc.1, two C5MK AIOs and a C5-Zero updated to 1.3.1 over the
+gate link, confirmed the new image and reported identity and health. The
+details are in `QUALIFICATION.json`.

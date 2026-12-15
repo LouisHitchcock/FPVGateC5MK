@@ -1,0 +1,12 @@
+; Copy to multipilot/platformio_local_uart_bench.ini for local diagnostic builds.
+[env:c5mkaio_uart_recovery]
+extends = env:c5mkaio
+board_build.cmake_extra_args =
+    ${env:c5mkaio.board_build.cmake_extra_args}
+    -DBENCH_UART_RECOVERY=1
+
+[env:c5mkaio_tx_pad_cycle]
+extends = env:c5mkaio
+board_build.cmake_extra_args =
+    ${env:c5mkaio.board_build.cmake_extra_args}
+    -DBENCH_TX_PAD_CYCLE=1

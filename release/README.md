@@ -5,12 +5,15 @@ marks:
 
 | Folder | Board |
 |---|---|
+| `c5mkaio/` | FPVGate C5MK AIO (production) |
+| `xiaoc5/` | Seeed Studio XIAO ESP32-C5, DIY and early C5MK AIOs |
 | `c5zero/` | Waveshare ESP32-C5-Zero |
-| `xiaoc5/` | Seeed Studio XIAO ESP32-C5 |
+| `c5zero1112/` | Waveshare ESP32-C5-Zero wired to UART1 on GPIO11/12 |
 
-The two boards use different link pins, so flash the folder for your board.
-Each image carries its board in its version (`1.2.6+c5zero`), and FPVGate
-won't send an image to a C5 of the other board.
+The boards use different link pins, so flash the folder for your board.
+Each image carries its board in its version (`1.3.1+c5mkaio`), and FPVGate
+won't send an image to a C5 of another board. Folder names match the board
+name the C5 reports, which is how FPVGate finds the update.
 
 ## First flash, over USB
 
@@ -55,24 +58,23 @@ can receive the application update through FPVGate. Direct USB users should
 close RH's serial connection before flashing. Do not use RH's STM32 node
 updater on a C5.
 
-Both boards have built binaries. Waveshare USB discovery and local timing
-have been tested; physical XIAO USB validation is pending. See
-[1.2.6 release notes](RELEASE_NOTES.md) for the validation scope.
+See the [release notes](RELEASE_NOTES.md) for the validation scope.
 
 `SHA256SUMS.txt` contains hashes using the board-prefixed GitHub asset names.
 The repository's `release/<board>/` files contain the same bytes.
 
 ## Preparing release assets
 
-Set the version in `multipilot/CMakeLists.txt`, then build both targets:
+Set the version in `multipilot/CMakeLists.txt` and `multipilot/platformio.ini`
+(`C5MK_VERSION`), then build every release env:
 
 ```text
-pio run -d multipilot -e c5zero -e xiaoc5
-node multipilot/tools/package_release.mjs 1.2.6
+pio run -d multipilot -e c5mkaio -e xiaoc5 -e c5zero -e c5zero_gpio11_12
+node multipilot/tools/package_release.mjs 1.3.1
 ```
 
 The packager checks chip IDs, embedded board versions, partition offsets,
 two OTA slots and image fit before copying files into `release/<board>/`.
 It also stages board-prefixed GitHub assets and checksums in
-`.dev/release-v1.2.6/`. Publish only after reviewing the build's SRAM checks
+`.dev/release-v1.3.1/`. Publish only after reviewing the build's SRAM checks
 and running the tests; packaging is not a physical-device test.

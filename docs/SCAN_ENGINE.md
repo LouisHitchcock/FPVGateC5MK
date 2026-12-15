@@ -94,6 +94,8 @@ Over the C5's native USB: `tools/mp.py --port <port> cmd "..."`, or
 |---|---|
 | General | `status`, `regs`, `scan on/off`, `pilots rb` or `pilots <MHz,...>`, `gain N`, `offset MHz`, `n N`, `settle us`, `alpha A`, `tune pll/full`, `dump direct/stock`, `bw 0/1` |
 | Checks | `timer` (hop, capture and meter timings), `cmp [count]` (stock against direct captures), `capture MHz [n]` (raw capture to the host), `sramtest` |
+| Antenna (`c5zero` only) | `ant` (current antenna), `ant int` / `ant ext` (ceramic antenna or IPEX-1 connector through the board's RF switch on GPIO26; saved in NVS, ceramic by default) |
+| Link relay | `bp` (relay state and bytes sent), `bp <hex>` (write the bytes to the link UART TX, up to 77 per line, silent on success; refused with `bp err busy` while an FPVGate S3 has the link) |
 | Node | `node` (state and counters, including `scan mask`, `cycles`, `aborted`), `node on/off`, `node echo on/off` (copy the node's UART output to USB), `node map lo hi`, `node alpha A`, `node cmd <F,...;G,...;P,...;Q>` (inject commands as if from the host) |
 | Scan mode | `noden N` (samples per capture, default 256), `nodeskip 0-3` (hop skip mask, default 3), `nodeprof` (per-visit timing since the last call) |
 | RF research | `hopprof MHz [jump] [skip]`, `hopspikes MHz [count] [how]`, `bandshape MHz` (see RF_RESEARCH.md) |

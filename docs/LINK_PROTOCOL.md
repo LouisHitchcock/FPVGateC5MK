@@ -27,6 +27,8 @@ bytes, bad checksums and lower-case hex (`node` console: `lines ok/bad/long`).
 | `P,<MHz>,<MHz>,...` | **Scan mode** (firmware 2): one entry per slot, up to 8, `0` = slot off. All or nothing: any bad entry rejects the list and the old one stays. All entries 0 = no frequency. |
 | `G,<gain>` | Forced receive gain index, 0 to the C5's limit (89 on chip v1.0). Higher is rejected and the old gain kept. Applies in both modes and is saved across reboots. |
 | `Q` | Status request. |
+| `I` | Factory identity request (1.3.1+): replies `I,C5MK-<12HEX>` (or `I,ERR`). |
+| `H` | On-demand system health request (1.3.1+): replies `H,<uptime_s>,<free_heap>,<min_heap>,<largest_block>,<temp_c10>,<reset_reason>,<cycles>,<aborted>,<rf_timeouts>,<rf_incomplete>,<uart_err>,<uart_drv_err>`. |
 | `F,<MHz>` | Single-frequency mode on one frequency (the firmware 1 protocol). Leaves scan mode. 5180-5917 or the C5 reports `ERR_FREQ`. |
 | `U,<bytes>,<sha256>` `E` `A` | **Firmware update** (firmware 3), see below. |
 
@@ -34,7 +36,7 @@ bytes, bad checksums and lower-case hex (`node` console: `lines ok/bad/long`).
 
 | Line | Meaning |
 |---|---|
-| `S,<MHz>,<gain>,<state>,<fw>,<version>,<board>` | Status: after every F/G/P/Q, and a heartbeat every 900 ms. In scan mode MHz is 0 and state is `SCAN`. `<version>` and `<board>` (e.g. `1.1.0`, `c5zero`) are firmware 3; hosts reading four fields carry on working. |
+| `S,<MHz>,<gain>,<state>,<fw>,<version>,<board>[,<heard>]` | Status: after every F/G/P/Q, and a heartbeat every 900 ms. In scan mode MHz is 0 and state is `SCAN`. `<version>` and `<board>` (e.g. `1.1.0`, `c5zero`) are firmware 3; hosts reading four fields carry on working. `<heard>` (1.3.1+) counts the valid command lines the C5 has received since boot (u32, wraps). A host that keeps sending while `<heard>` stays still knows the C5 can't hear it, even though its status arrives. Hosts reading six fields ignore it. |
 | `R,<seq u8>,<rssi 0-1023>` | Single-frequency mode only: one reading, ~1 kHz. |
 | `u,...` | Firmware update replies (firmware 3), see below. |
 

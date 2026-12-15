@@ -1,7 +1,7 @@
 // Give the dashboard the same SerialPort-shaped API on desktop and Android.
 // Its existing frame decoder also handles raw captures, so keep byte transport
 // separate from C5Link's higher-level RSSI event decoder.
-import { UsbCdc, ESPRESSIF, whyNoTransport } from "./c5mk-link.js";
+import { UsbCdc, ESPRESSIF, transportKind, whyNoTransport } from "./c5mk-link.js";
 
 export class UsbSerialPort {
   constructor(device) {
@@ -31,27 +31,29 @@ export class UsbSerialPort {
 }
 
 export function receiverProblem() {
-  return !("serial" in navigator) && !("usb" in navigator) ? whyNoTransport() : null;
+  return transportKind() ? null : whyNoTransport();
 }
 
 export async function requestReceiver() {
-  if ("serial" in navigator) return navigator.serial.requestPort({filters:[{usbVendorId:ESPRESSIF.vendorId,usbProductId:ESPRESSIF.productId}]});
+  if (transportKind() === "serial") return navigator.serial.requestPort({filters:[{usbVendorId:ESPRESSIF.vendorId,usbProductId:ESPRESSIF.productId}]});
   return new UsbSerialPort(await navigator.usb.requestDevice({filters:[ESPRESSIF]}));
 }
 
 export async function knownReceivers() {
-  if ("serial" in navigator) return (await navigator.serial.getPorts()).filter(p => p.getInfo().usbVendorId === ESPRESSIF.vendorId);
-  if (!("usb" in navigator)) return [];
+  const kind = transportKind();
+  if (kind === "serial") return (await navigator.serial.getPorts()).filter(p => p.getInfo().usbVendorId === ESPRESSIF.vendorId);
+  if (kind !== "usb") return [];
   return (await navigator.usb.getDevices())
     .filter(d => d.vendorId === ESPRESSIF.vendorId && d.productId === ESPRESSIF.productId)
     .map(d => new UsbSerialPort(d));
 }
 
 export function watchReceivers(onConnect, onDisconnect) {
-  if ("serial" in navigator) {
+  const kind = transportKind();
+  if (kind === "serial") {
     navigator.serial.addEventListener("connect", e => onConnect(e.target));
     navigator.serial.addEventListener("disconnect", e => onDisconnect(e.target));
-  } else if ("usb" in navigator) {
+  } else if (kind === "usb") {
     navigator.usb.addEventListener("connect", e => {
       if (e.device.vendorId === ESPRESSIF.vendorId && e.device.productId === ESPRESSIF.productId) onConnect(new UsbSerialPort(e.device));
     });

@@ -26,6 +26,10 @@
 #include "node.h"
 #include "radio.h"
 #include "status_led.h"
+#if C5ZERO_ANT
+#include "driver/gpio.h"
+#include "nvs.h"
+#endif
 
 using hostlink::say;
 
@@ -601,17 +605,53 @@ bool parsePilots(char* args) {
     return true;
 }
 
+#if C5ZERO_ANT
+// Waveshare ESP32-C5-Zero: GPIO26 drives the RF switch (low = ceramic antenna,
+// high = IPEX-1 connector). The choice is kept in NVS; the ceramic antenna stays
+// the default, so a board that never got the command behaves as before.
+namespace {
+constexpr gpio_num_t kAntSel = GPIO_NUM_26;
+bool antExternal = false;
+void antApply() {
+    gpio_reset_pin(kAntSel);
+    gpio_set_direction(kAntSel, GPIO_MODE_OUTPUT);
+    gpio_set_level(kAntSel, antExternal ? 1 : 0);
+}
+void antLoad() {
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open("mpnode", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "antext", &v);
+        nvs_close(h);
+    }
+    antExternal = v != 0;
+    antApply();
+}
+bool antSave() {
+    nvs_handle_t h;
+    if (nvs_open("mpnode", NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_u8(h, "antext", antExternal ? 1 : 0);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err == ESP_OK;
+}
+}  // namespace
+#endif
+
 void handle(char* line) {
     char* cmd = strtok(line, " ");
     if (!cmd) return;
-    nodelink::confirmImage();   // someone is talking to this image over USB
     char* arg = strtok(nullptr, "");
     int iv = arg ? atoi(arg) : 0;
     if (!strcmp(cmd, "help")) {
-        say("status | regs | scan on|off | scanmode fast|full | pilots rb|<MHz,...> | gain N | offset MHz | n N | settle us |\n"
+        say("status | regs | bp [hex] |"
+#if C5ZERO_ANT
+            " ant [int|ext] |"
+#endif
+            " scan on|off | scanmode fast|full | pilots rb|<MHz,...> | gain N | offset MHz | n N | settle us |\n"
             "alpha A | tune pll|full | dump direct|stock | bw 0|1 | timer | cmp [count] |\n"
             "noden N | nodeskip 0-3 | hopprof MHz [jump] [skip] | hopspikes MHz [count] [how] | bandshape MHz |\n"
-            "capture MHz [n] | sramtest | node [on|off|echo on|off|map lo hi|alpha A|reject ...|cmd ...]\n");
+            "capture MHz [n] | sramtest | node [diag|confirm-standalone|on|off|echo on|off|map lo hi|alpha A|reject ...|cmd ...]\n");
     } else if (!strcmp(cmd, "status")) {
         printStatus();
     } else if (!strcmp(cmd, "regs")) {
@@ -726,6 +766,36 @@ void handle(char* line) {
         cmdCapture(mhz, n);
     } else if (!strcmp(cmd, "sramtest")) {
         cmdSramTest();
+#if C5ZERO_ANT
+    } else if (!strcmp(cmd, "ant")) {
+        bool saved = true;
+        if (arg && !strcmp(arg, "ext")) antExternal = true, antApply(), saved = antSave();
+        else if (arg && !strcmp(arg, "int")) antExternal = false, antApply(), saved = antSave();
+        else if (arg) return say("ant: int|ext\n");
+        say("ant %s\n", antExternal ? "external" : "internal");
+        if (!saved) say("ant err save\n");
+#endif
+    } else if (!strcmp(cmd, "bp")) {
+        // Link relay. "bp" alone reports the relay state; "bp <hex>" writes the
+        // bytes to the link UART (silent on success; one console line holds up
+        // to 77 bytes). Used to pass MSP frames from the USB host to an ESP-NOW
+        // bridge wired to the link pins.
+        if (!arg) return say("bp relay %s %lu\n", nodelink::active() ? "busy" : "ready", (unsigned long)nodelink::relayed());
+        if (!arg[0] || (strlen(arg) & 1)) return say("bp err hex\n");
+        uint8_t b[80];
+        size_t n = 0;
+        for (const char* p = arg; p[0] && p[1]; p += 2) {
+            int v = 0;
+            for (int k = 0; k < 2; ++k) {
+                char ch = p[k];
+                int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+                if (d < 0) return say("bp err hex\n");
+                v = v * 16 + d;
+            }
+            if (n >= sizeof b) return say("bp err long\n");
+            b[n++] = (uint8_t)v;
+        }
+        if (!nodelink::relay(b, n)) say("bp err busy\n");
     } else {
         say("unknown command '%s' (try help)\n", cmd);
     }
@@ -772,7 +842,10 @@ void scanCycle() {
 }
 
 void scanTask(void*) {
-    bool radioOk = bringUp();
+    bool radioOk = bringUp();   // NVS is initialised from here on
+#if C5ZERO_ANT
+    antLoad();
+#endif
     nodelink::begin(&nodeRadio, radioOk);
     say("FPVGate C5MK ready\n");
     printStatus();

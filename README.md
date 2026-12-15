@@ -68,6 +68,7 @@ image, because the link pins differ:
 | `c5mkaio` | FPVGate C5MK AIO (XIAO ESP32-C5 on D6/D7, UART1) |
 | `xiaoc5` | Seeed Studio XIAO ESP32-C5 on D4/D5: DIY receivers and early AIOs |
 | `c5zero` | Waveshare ESP32-C5-Zero |
+| `c5zero1112` | Waveshare ESP32-C5-Zero wired to UART1 on GPIO11/12 |
 
 1. **Flash.** Open the [FPVGate web flasher](https://fpvgate.xyz/c5.html#flasher)
    and choose Multi Pilot for your board, or download your board's zip from the
@@ -194,18 +195,22 @@ images are generated.
 
 ## Latest release
 
-**C5MK 1.3.0** pairs with [FPVGate v1.9.0](https://github.com/LouisHitchcock/FPVGate/releases/tag/v1.9.0):
+**C5MK 1.3.1** pairs with [FPVGate v1.9.1](https://github.com/LouisHitchcock/FPVGate/releases/tag/v1.9.1):
 
-- RotorHazard over USB and FPVGate over UART share one 95 ms rolling median
-  filter and the same pass-admission defaults. The wire protocol is unchanged.
-- A dedicated `c5mkaio` image for the FPVGate C5MK AIO.
-- The onboard status LED shows waiting, connected, traffic and radio faults.
+- Factory serial (`I`), on-demand health reporting (`H`), link heard count in
+  status and UART fault counters.
+- Safer OTA updates: images are confirmed only after host contact (or
+  deliberate `node confirm-standalone`) and checked for board match before
+  switching slots.
+- Four board images: `c5mkaio`, `xiaoc5`, `c5zero` and `c5zero1112` (Waveshare
+  C5-Zero on UART1 GPIO11/12).
+- Android Chrome WebUSB fix so wired ESP32-C5 boards connect in the browser
+  lap timer and dashboard on Chrome 138+.
+- Keeps 1.3.0's shared 95 ms rolling median filter across USB (RotorHazard)
+  and UART (FPVGate), plus the onboard status LED.
 
-See the [release notes](https://github.com/LouisHitchcock/FPVGateC5MK/releases/tag/v1.3.0)
-for validation and known limits.
-
-**Coming next:** C5MK 1.3.1, the receiver for FPVGate v1.9.1, is a release
-candidate. It adds a factory serial number and on-demand health reporting.
+See the [release notes](release/RELEASE_NOTES.md) for validation and known
+limits.
 
 ## Updating
 

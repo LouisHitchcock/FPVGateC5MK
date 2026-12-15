@@ -71,6 +71,9 @@ size_t formatLine(const char* payload, char* out, size_t cap);
 class LineReader {
 public:
     const char* feed(char c);
+#ifdef BENCH_UART_RECOVERY
+    void discardPartial() { len_ = 0; overflowed_ = false; }
+#endif
     uint32_t good = 0, bad = 0, overflow = 0;
 
 private:
@@ -123,11 +126,26 @@ public:
 enum class State : uint8_t { NoFreq, Tuning, Ok, ErrFreq, ErrRf, Scan, Update };
 const char* stateName(State s);
 
+// On-demand system health snapshot returned by the H command (C5MK 1.3.1+).
+struct Health {
+    uint32_t uptimeSec = 0;
+    uint32_t freeHeap = 0;
+    uint32_t minFreeHeap = 0;
+    uint32_t largestBlock = 0;
+    int16_t tempC10 = -999;       // tenths of a degree C; -999 if unavailable
+    uint8_t resetReason = 0;      // esp_reset_reason_t
+    uint32_t radioTimeouts = 0;
+    uint32_t radioIncomplete = 0;
+    uint32_t uartDriverErrors = 0;
+};
+
 class Core {
 public:
     Core(RadioPort& radio, Io& io, UpdatePort* update = nullptr) : radio_(radio), io_(io), update_(update) {}
     // Reported in every status line, e.g. "1.0.0" and "c5zero".
     void setIdentity(const char* version, const char* board);
+    // Factory eFuse MAC reported via the I command (I,C5MK-XXXXXXXXXXXX).
+    void setFactoryMac(const uint8_t mac[6]);
     // After the radio is up. radioOk false reports ERR_RF.
     void boot(uint32_t nowUs, int gain, bool radioOk);
     // A byte from the S3.
@@ -157,12 +175,15 @@ public:
 
     uint8_t scanMask() const { return scanMask_; }
 
+    uint32_t statusQueries = 0;
     LineReader reader;
     uint32_t samples = 0, staleDropped = 0, failedDumps = 0, statuses = 0, commands = 0, rejected = 0;
     // Scan mode: records sent, cycles cut short by a waiting command.
     uint32_t cycles = 0, abortedCycles = 0;
     // Update chunks written, and chunks dropped for a bad checksum.
     uint32_t chunks = 0, badChunks = 0;
+    // Optional callback populating hardware telemetry for the H command.
+    void (*onHealth)(Health* out) = nullptr;
 
 private:
     RadioPort& radio_;
@@ -170,6 +191,7 @@ private:
     UpdatePort* update_;
     char version_[24] = "?";
     char board_[16] = "?";
+    char serialReply_[sizeof "I,C5MK-000000000000"] = {};
     // An open update: image size, bytes written, last chunk time.
     uint32_t updateSize_ = 0, updateDone_ = 0, updateLastUs_ = 0;
     // A binary chunk being received: 0 none, 1 length next, 2 payload.
@@ -199,6 +221,7 @@ private:
     void endUpdate(bool finish, uint32_t nowUs);
     void scanCycle(uint32_t nowUs);
     void status(uint32_t nowUs);
+    void sendHealth();
     void send(const char* payload);
 };
 

@@ -1,3 +1,4 @@
+#include "image_profile.h"
 // PC tests for the FPVGate RF-node protocol (docs/LINK_PROTOCOL.md), driving
 // node::Core through a fake radio and UART.
 #include <stdio.h>
@@ -186,7 +187,7 @@ int main() {
     // ---- boot and Q ----
     {
         Rig g;
-        CHECK(g.io.out.size() == 1 && g.io.out[0].rfind("S,0,30,ERR_FREQ,3,?,?*", 0) == 0);
+        CHECK(g.io.out.size() == 1 && g.io.out[0].rfind("S,0,30,ERR_FREQ,3,?,?,0*", 0) == 0);
         size_t n = g.io.out.size();
         g.rx(frame("Q"));
         CHECK(g.io.out.size() == n + 1 && g.io.out.back().rfind("S,", 0) == 0);   // immediately
@@ -554,10 +555,17 @@ int main() {
         node::Core core(radio, io, &up);
         core.setIdentity("1.0.0", "c5zero");
         core.boot(0, 30, true);
-        CHECK(io.out.back().rfind("S,0,30,ERR_FREQ,3,1.0.0,c5zero*", 0) == 0);
+        CHECK(io.out.back().rfind("S,0,30,ERR_FREQ,3,1.0.0,c5zero,0*", 0) == 0);
         auto rx = [&](const std::string& b) { for (char c : b) core.onByte(c, 0); };
         rx(frame("P,5658,5695"));
         CHECK(core.state() == node::State::Scan);
+        // The status counts the host's valid lines: P, then this Q. A bad
+        // checksum is not a line the C5 heard.
+        CHECK(io.out.back().rfind("S,0,30,SCAN,3,1.0.0,c5zero,1*", 0) == 0);
+        rx("Q*00\n");
+        CHECK(io.out.back().rfind("S,0,30,SCAN,3,1.0.0,c5zero,1*", 0) == 0);
+        rx(frame("Q"));
+        CHECK(io.out.back().rfind("S,0,30,SCAN,3,1.0.0,c5zero,2*", 0) == 0);
 
         // Bad arguments are refused without leaving scan mode.
         rx(frame("U,1000,xyz"));
@@ -646,6 +654,67 @@ int main() {
         g.radio.failMeasure = true;
         g.core.step(21000);
         CHECK(callbacks == 40);  // failed captures never create timing samples
+    }
+    {
+        Rig g;
+        g.rx(frame("unknown"));
+        g.rx("Q*00\n");
+        CHECK(g.core.statusQueries == 0);
+        g.rx(frame("Q"));
+        CHECK(g.core.statusQueries == 1);
+    }
+    {
+        char aio[32] = "1.3.0+c5mkaio", legacy[32] = "1.3.0+xiaoc5";
+        char historical[32] = "1.3.0-pre-1-d6d7+xiaoc5";
+        char malformed[32];
+        memset(malformed, 'x', sizeof malformed);
+        CHECK(nodelink::compatibleImage(aio, historical));
+        CHECK(!nodelink::compatibleImage(legacy, historical));
+        CHECK(!nodelink::compatibleImage(historical, legacy));
+        CHECK(nodelink::compatibleImage(legacy, legacy));
+        CHECK(!nodelink::compatibleImage(aio, malformed));
+    }
+    {
+        // Factory eFuse serial identity (I) and on-demand system health (H).
+        Rig g;
+        g.rx(frame("I"));
+        CHECK(g.io.out.back().rfind("I,ERR*", 0) == 0);
+        const uint8_t badMac[6] = {0x01, 0x22, 0x33, 0x44, 0x55, 0x66};  // multicast rejected
+        g.core.setFactoryMac(badMac);
+        g.rx(frame("I"));
+        CHECK(g.io.out.back().rfind("I,ERR*", 0) == 0);
+        const uint8_t mac[6] = {0xAA, 0xBB, 0xCC, 0x01, 0x02, 0x03};
+        g.core.setFactoryMac(mac);
+        g.rx(frame("I"));
+        CHECK(g.io.out.back().rfind("I,C5MK-AABBCC010203*", 0) == 0);
+
+        // H without callback returns safe defaults (-999 temp) and does not count as statusQueries.
+        const uint32_t sqBefore = g.core.statusQueries;
+        g.rx(frame("H"));
+        CHECK(g.io.out.back().rfind("H,0,0,0,0,-999,0,0,0,0,0,0,0*", 0) == 0);
+        CHECK(g.core.statusQueries == sqBefore);
+
+        // H with hardware callback formats all 12 fields under kMaxLine with valid XOR checksum.
+        g.core.onHealth = [](node::Health* out) {
+            out->uptimeSec = 3600;
+            out->freeHeap = 198432;
+            out->minFreeHeap = 184120;
+            out->largestBlock = 147456;
+            out->tempC10 = 435;
+            out->resetReason = 1;
+            out->radioTimeouts = 2;
+            out->radioIncomplete = 3;
+            out->uartDriverErrors = 4;
+        };
+        g.rx(frame("H"));
+        const std::string& hLine = g.io.out.back();
+        CHECK(hLine.rfind("H,3600,198432,184120,147456,435,1,0,0,2,3,0,4*", 0) == 0);
+        CHECK(hLine.size() <= node::kMaxLine);
+        node::LineReader verifyReader;
+        const char* verified = nullptr;
+        for (char ch : hLine) verified = verifyReader.feed(ch);
+        if (!verified) verified = verifyReader.feed('\n');
+        CHECK(verified != nullptr && strcmp(verified, "H,3600,198432,184120,147456,435,1,0,0,2,3,0,4") == 0);
     }
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
