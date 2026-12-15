@@ -147,6 +147,19 @@ uint16_t pendingMhz[rhusb::kSeats];
 // (a lone 0xFF, about once a second while no client is connected) before it
 // opens its node port.
 const uint8_t kPresence[] = {0xFF, 'W', '5', '8'};
+// Answer at most this often, so a floating or noisy RX line can't flood it.
+constexpr int64_t kPresenceEveryUs = 250000;
+int64_t lastPresenceUs = -kPresenceEveryUs;
+// RX timeout in character times: 1 while RH holds the UART (its commands are
+// 1-4 bytes), the driver's default otherwise, for S3 traffic and updates.
+constexpr uint8_t kRxTimeoutRh = 1, kRxTimeoutStock = 10;
+// A stray 0x22 (a glitch or boot byte) can claim the UART for RH. A valid S3
+// link line seen while RH holds it hands the UART back; poll() replays it.
+node::LineReader s3Probe;
+char s3Line[node::kMaxLine + 8];
+size_t s3LineLen = 0;
+bool s3Reclaim = false;
+uint32_t s3Reclaims = 0;
 #else
 constexpr bool rhOnUart = false;
 #endif
@@ -336,6 +349,7 @@ void rhSample(unsigned slot, uint16_t value, uint32_t sampleUs);
 // once a browser connects, so silence from it says nothing.
 void releaseRh() {
 #if NODE_RH_UART
+    if (rhOnUart) uart_set_rx_timeout(kUart, kRxTimeoutStock);
     rhOnUart = false;
     pendingFreq = false;
     core->onVisit = nullptr;
@@ -402,11 +416,32 @@ bool usbByte(uint8_t byte) {
 }
 
 #if NODE_RH_UART
+void presenceReply() {
+    int64_t now = esp_timer_get_time();
+    if (now - lastPresenceUs < kPresenceEveryUs) return;
+    lastPresenceUs = now;
+    uart_write_bytes(kUart, kPresence, sizeof kPresence);
+}
+
+// RH's binary traffic has to end '*', two hex digits and '\n' with a matching
+// XOR to pass the reader, and an S3 line is printable text as well.
+bool printable(const char* s) {
+    for (; *s; ++s)
+        if ((uint8_t)*s < 0x20 || (uint8_t)*s >= 0x7F) return false;
+    return true;
+}
+
 void uartRhByte(uint8_t byte, uint32_t nowMs) {
     // The bridge's probe between RH commands; 0xFF is no RH command.
     if (byte == kPresence[0] && rh.idle(nowMs)) {
-        uart_write_bytes(kUart, kPresence, sizeof kPresence);
+        presenceReply();
         return;
+    }
+    if (const char* line = s3Probe.feed((char)byte)) {
+        if (!s3Reclaim && printable(line)) {
+            s3LineLen = node::formatLine(line, s3Line, sizeof s3Line);
+            s3Reclaim = s3LineLen > 0;
+        }
     }
     rh.feed(byte, nowMs);
     statusled::activity();
@@ -435,6 +470,9 @@ void claimUart(uint32_t nowMs) {
     isActive = true;
     core->onScanSample = rhSample;
     core->onVisit = serviceUart;
+    uart_set_rx_timeout(kUart, kRxTimeoutRh);
+    s3Probe.feed('\n');   // start the probe on a fresh line
+    s3Reclaim = false;
     rh.begin(nowMs);
     ++rhClaims;
 }
@@ -535,11 +573,6 @@ static void startUart() {
     installResult = uart_driver_install(kUart, 1024, 4096, 32, &uartEvents, 0);
     if (installResult == ESP_OK) configResult = uart_param_config(kUart, &c);
     if (configResult == ESP_OK) routeResult = uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-#if NODE_RH_UART
-    // Hand received bytes to the driver one character time after the last
-    // (default 10, ~110 us at 921600): RH's commands are 1-4 bytes.
-    if (routeResult == ESP_OK) uart_set_rx_timeout(kUart, 1);
-#endif
 }
 
 void begin(node::RadioPort* radio, bool radioOk) {
@@ -570,6 +603,37 @@ void begin(node::RadioPort* radio, bool radioOk) {
 #endif
 }
 
+// The S3's link bytes: lines and update chunks for the core.
+static void gateBytes(const uint8_t* buf, int n) {
+    if (rhActive || !enabled) return;
+    uint32_t before = core->reader.good;
+    uint32_t queriesBefore = core->statusQueries;
+    for (int i = 0; i < n; ++i) core->onByte((char)buf[i], nowUs());
+    if (core->reader.good != before) {
+        lastGateCommand = esp_timer_get_time();
+        statusled::activity();
+        isActive = true;
+        if (core->statusQueries != queriesBefore) {
+#ifdef BENCH_UART_RECOVERY
+            lastRecoveryQuery = lastGateCommand;
+#endif
+            confirmImage();
+        }
+    }
+}
+
+#if NODE_RH_UART
+// An S3 is talking on a UART that RH holds: end RH's session, then hand the
+// S3 the line that showed it.
+static void reclaimForS3() {
+    s3Reclaim = false;
+    if (!rhOnUart) return;
+    releaseRh();
+    ++s3Reclaims;
+    gateBytes((const uint8_t*)s3Line, (int)s3LineLen);
+}
+#endif
+
 void poll() {
     // The length check is a lot cheaper than a read that finds nothing, and
     // this runs once per ~1 ms scan cycle.
@@ -585,6 +649,7 @@ void poll() {
         }
     }
 #if NODE_RH_UART
+    if (s3Reclaim) reclaimForS3();   // seen during a scan visit
     size_t pending = 0;   // io.rxPending() is false while RH runs
     if (routeResult != ESP_OK || uart_get_buffered_data_len(kUart, &pending) != ESP_OK || !pending) return;
 #else
@@ -603,10 +668,17 @@ void poll() {
             uint8_t b = buf[i];
             if (rhOnUart) {
                 uartRhByte(b, lastRxMs);
+                if (s3Reclaim) {
+                    // Bytes kept before RH claimed the UART go first; the
+                    // rest of this read is the S3's.
+                    gateBytes(buf, keep);
+                    keep = 0;
+                    reclaimForS3();
+                }
             } else if (rhActive || !enabled) {
                 // RH on USB, or `node off`: dropped below
             } else if (!isActive && b == kPresence[0]) {
-                uart_write_bytes(kUart, kPresence, sizeof kPresence);
+                presenceReply();
             } else if (!isActive && b == rhusb::READ_REVISION_CODE && core->state() != node::State::ErrRf) {
                 // As on USB: only RH's revision probe claims the UART, and
                 // only while no S3 has the radio.
@@ -619,22 +691,7 @@ void poll() {
         n = keep;
         if (!n) continue;
 #endif
-        if (rhActive) continue;
-        if (!enabled) continue;
-        uint32_t before = core->reader.good;
-        uint32_t queriesBefore = core->statusQueries;
-        for (int i = 0; i < n; ++i) core->onByte((char)buf[i], nowUs());
-        if (core->reader.good != before) {
-            lastGateCommand = esp_timer_get_time();
-            statusled::activity();
-            isActive = true;
-            if (core->statusQueries != queriesBefore) {
-#ifdef BENCH_UART_RECOVERY
-                lastRecoveryQuery = lastGateCommand;
-#endif
-                confirmImage();
-            }
-        }
+        gateBytes(buf, n);
     }
     if (n < 0) lastDriverError = ESP_FAIL;
 }
@@ -738,8 +795,8 @@ void describe(char* out, size_t cap) {
              (unsigned long)core->badChunks);
 #if NODE_RH_UART
     size_t used = strlen(out);
-    snprintf(out + used, cap - used, "  rotorhazard %s (uart link on)\n",
-             !rhActive ? "off" : rhOnUart ? "on UART" : "on USB");
+    snprintf(out + used, cap - used, "  rotorhazard %s (uart link on, taken back by S3 %lu)\n",
+             !rhActive ? "off" : rhOnUart ? "on UART" : "on USB", (unsigned long)s3Reclaims);
 #endif
 }
 

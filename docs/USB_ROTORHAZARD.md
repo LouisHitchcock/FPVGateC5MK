@@ -197,7 +197,7 @@ demonstrates this native serial-node approach. C5MK's endpoint is independently
 implemented from RotorHazard's public serial-client command IDs, checksums,
 byte order and API 35 data layouts; no Widscan58 firmware code was copied.
 
-## RotorHazard on the link UART (`c5mkaio_rhuart`, fork branch `rh-uart-link`)
+## RotorHazard on the link UART (`c5mkaio_rhuart`)
 
 An optional build for a C5MK wired to a network bridge
 ([c5netbridge](https://github.com/jrwrodgers/c5netbridge), ESP32-P4-ETH,
@@ -215,16 +215,21 @@ pio run -e c5mkaio_rhuart -t upload --upload-port <port>
   it as it claims USB, while no S3 has the radio. Replies go to the port that
   claimed it. While RotorHazard holds the UART, the S3 output is muted,
   0x22 on USB is ignored, and USB console lines work as usual; `scan on` or
-  `node off` ends the UART session.
+  `node off` ends the UART session. So does a valid S3 link line (checksummed
+  text) on the UART, which the node then handles: a stray 0x22 can't lock an
+  S3 out.
 - The UART is read between pilot visits (~120 µs apart), not once per scan
   cycle (~0.9 ms): RotorHazard places each reading half way through its round
   trip, so a later reply moves the pass time. Frequency writes read there
-  are applied at the end of the cycle. The UART hands bytes to the driver
-  one character time after the last instead of ten.
+  are applied at the end of the cycle. While RotorHazard holds the UART, it
+  hands bytes to the driver one character time after the last instead of ten;
+  S3 traffic and updates keep the default.
 - A lone 0xFF between commands is answered with `FF 57 35 38`, the presence
   probe the bridge sends while no client is connected, before it opens its
-  node port.
-- `node` on the USB console reports `rotorhazard off|on USB|on UART`.
+  node port. It is answered at most every 250 ms, so a noisy RX line can't
+  flood the UART.
+- `node` on the USB console reports `rotorhazard off|on USB|on UART` and how
+  many times an S3 took the UART back.
 
 Power from the bridge's 5 V goes through a Schottky diode (anode at the
 bridge), so a PC on the C5's USB-C can't feed the bridge.
