@@ -108,6 +108,17 @@ struct FakeIo : node::Io {
 };
 
 // A framed line, as the S3 builds it.
+// onVisit: what each visit sees of the cycle so far.
+struct Visit {
+    size_t hops, samples, recs;
+};
+static std::vector<Visit> visits;
+static const FakeRadio* visitRadio = nullptr;
+static const FakeIo* visitIo = nullptr;
+static void recordVisit() {
+    visits.push_back({visitRadio->hops.size(), timedSamples.size(), visitIo->recs.size()});
+}
+
 static std::string frame(const char* payload) {
     char b[128];
     node::formatLine(payload, b, sizeof b);
@@ -716,6 +727,52 @@ int main() {
         if (!verified) verified = verifyReader.feed('\n');
         CHECK(verified != nullptr && strcmp(verified, "H,3600,198432,184120,147456,435,1,0,0,2,3,0,4") == 0);
     }
+    // ---- onVisit: once after each slot's capture, before the cycle's record ----
+    {
+        Rig g;
+        visits.clear();
+        timedSamples.clear();
+        visitRadio = &g.radio;
+        visitIo = &g.io;
+        g.core.onScanSample = timingSample;
+        g.core.onVisit = recordVisit;
+        // Tuned to one channel, or idle: no scan, no visits.
+        g.run(5000);
+        g.rx(frame("F,5732"));
+        g.run(20000);
+        CHECK(visits.empty());
+
+        g.rx(frame("P,5658,5695,5732,5769,5806,5843,5880,5917"));
+        CHECK(g.core.state() == node::State::Scan);
+        const size_t hops0 = g.radio.hops.size(), recs0 = g.io.recs.size();
+        g.core.step(g.now += 900);
+        CHECK(visits.size() == 8 && g.io.recs.size() == recs0 + 1);
+        bool afterCapture = true, beforeRecord = true;
+        for (size_t i = 0; i < visits.size(); ++i) {
+            afterCapture = afterCapture && visits[i].hops == hops0 + i + 1 && visits[i].samples == i + 1;
+            beforeRecord = beforeRecord && visits[i].recs == recs0;
+        }
+        CHECK(afterCapture && beforeRecord);
+        for (int i = 0; i < 9; ++i) g.core.step(g.now += 900);
+        CHECK(visits.size() == 80 && g.io.recs.size() == recs0 + 10);
+
+        // Shared frequencies: a visit per enabled slot, aliases included,
+        // though only three slots are captured.
+        g.rx(frame("P,0,5658,5695,5658,0,5695,5732,5658"));
+        visits.clear();
+        g.core.step(g.now += 900);
+        CHECK(visits.size() == 6);
+        if (visits.size() == 6) CHECK(visits[5].hops - visits[0].hops == 2);
+
+        // Leaving scan mode stops the visits.
+        g.rx(frame("F,0"));
+        visits.clear();
+        g.run(20000);
+        CHECK(visits.empty());
+        g.core.onVisit = nullptr;
+        g.core.onScanSample = nullptr;
+    }
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
