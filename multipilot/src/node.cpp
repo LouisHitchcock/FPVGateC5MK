@@ -164,15 +164,20 @@ uint32_t s3Reclaims = 0;
 constexpr bool rhOnUart = false;
 #endif
 
+// Every write to the link UART, counted for `node diag`.
+void uartWrite(const void* data, size_t n) {
+    int written = uart_write_bytes(kUart, data, n);
+    if (written < 0) lastDriverError = ESP_FAIL;
+    if (written > 0) txBytes += written;
+    if (written < 0 || (size_t)written != n) ++txFailures;
+}
+
 struct UartIo : node::Io {
     bool echo = false;
     void write(const char* line, size_t n) override {
         if (rhActive) return;  // RH reads binary snapshots, not the S3 stream.
         if (routeResult != ESP_OK) return;
-        int written = uart_write_bytes(kUart, line, n);
-        if (written < 0) lastDriverError = ESP_FAIL;
-        if (written > 0) txBytes += written;
-        if (written < 0 || (size_t)written != n) ++txFailures;
+        uartWrite(line, n);
         if (echo && n && (uint8_t)line[0] != node::kRecordSync) hostlink::send(mp::kTypeText, line, (uint16_t)n, 5);
     }
     bool rxPending() override {
@@ -257,7 +262,7 @@ node::Core* core = nullptr;
 
 struct RhPort : rhusb::Port {
     void write(const uint8_t* data, size_t size) override {
-        if (rhOnUart) uart_write_bytes(kUart, data, size);
+        if (rhOnUart) uartWrite(data, size);
         else hostlink::sendRaw(data, size);
     }
     void frequencies(const uint16_t* mhz) override {
@@ -420,7 +425,7 @@ void presenceReply() {
     int64_t now = esp_timer_get_time();
     if (now - lastPresenceUs < kPresenceEveryUs) return;
     lastPresenceUs = now;
-    uart_write_bytes(kUart, kPresence, sizeof kPresence);
+    uartWrite(kPresence, sizeof kPresence);
 }
 
 // RH's binary traffic has to end '*', two hex digits and '\n' with a matching
@@ -459,8 +464,11 @@ void serviceUart() {
     inVisit = true;
     while ((k = uart_read_bytes(kUart, buf, sizeof buf, 0)) > 0) {
         uint32_t nowMs = (uint32_t)(esp_timer_get_time() / 1000);
+        rxBytes += k;
+        lastRxMs = nowMs;
         for (int i = 0; i < k; ++i) uartRhByte(buf[i], nowMs);
     }
+    if (k < 0) lastDriverError = ESP_FAIL;
     inVisit = false;
 }
 
