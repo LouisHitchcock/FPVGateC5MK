@@ -30,6 +30,10 @@ split snapshot reads, counter/time rollover, stale samples and partial writes.
 the RH endpoint. It checks revision discovery after partial or overflowed
 console input, ordinary console commands, and rejected USB takeover while UART
 owns the radio. It does not reproduce Linux port probing or tty echo itself.
+It also covers the bridge on the link UART: byte fixtures for `~` lines (split
+reads, S3 lines in between, binary update chunks holding `0A 7E`, overlong
+lines), the line queue, keepalive and timeout, and frames dropped rather than
+waiting when the UART is full.
 `test_rh_usb.py` exercises RH's actual serial client against that endpoint;
 see [USB_ROTORHAZARD.md](USB_ROTORHAZARD.md) for its environment and command.
 

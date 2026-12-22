@@ -103,6 +103,9 @@ Over the C5's native USB: `tools/mp.py --port <port> cmd "..."`, or
 Most commands use the radio and pause scanning while they run. With a host
 attached, `node off` first and `node on` afterwards.
 
+The same commands also work over the link UART from a bridge, with a `~`
+prefix: see [LINK_PROTOCOL.md](LINK_PROTOCOL.md#bridge-on-the-link-uart).
+
 ## Build notes
 
 - ESP-IDF via the pioarduino PlatformIO platform (`framework = espidf`).

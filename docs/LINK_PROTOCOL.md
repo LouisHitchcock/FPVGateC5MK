@@ -9,7 +9,9 @@ UART, 921600 baud, 8N1, no flow control, 3.3 V. C5: UART1, pins per board
 of truth: `multipilot/src/node_core.h`.
 
 Two kinds of traffic share the wire: checksummed text lines (both ways) and
-binary scan records (C5 to host, firmware 2 and later).
+binary scan records (C5 to host, firmware 2 and later). With no S3 on the
+link, a bridge can use the same wires to reach the USB console: see
+[Bridge on the link UART](#bridge-on-the-link-uart).
 
 ## Text lines
 
@@ -144,3 +146,46 @@ What a host must do, as FPVGate's `C5Link` and `host/c5host` do it:
 - **Buffers.** A UART receive buffer of 4096 bytes holds ~95 ms of data.
   FPVGate keeps 128 samples per slot between the link task and lap
   detection.
+
+## Bridge on the link UART
+
+A module wired in place of the S3 (for example a XIAO ESP32-S3 relaying
+Bluetooth LE to a phone) can act as a second host for the USB console. It
+speaks the console's own language, so a tool that works over USB works
+through the bridge without a new protocol.
+
+| Direction | On the wire | Meaning |
+|---|---|---|
+| Bridge to C5 | `~<console command>\n` | Handled exactly like the same line typed on USB, for example `~pilots 5658,5695`, `~scan on`, `~status`. No checksum. At most 159 characters after the `~`; the rest is cut. |
+| Bridge to C5 | `~\n` | Keepalive, no command. |
+| C5 to bridge | `A5 5A, type, length u16 LE, payload, CRC-16/X-25 u16 LE` | The USB frames (`multipilot/src/frame.h`): `T` text, `R` readings, `C` capture. |
+
+```text
+~status\n    7E 73 74 61 74 75 73 0A
+~\n          7E 0A
+```
+
+- **Only when a bridge talks.** Nothing changes on the wire until the C5 gets
+  a `~` line. Each one, a keepalive included, keeps the frames coming for 3 s;
+  send `~\n` about once a second. After 3 s of silence the C5 stops.
+- **An S3 always wins.** FPVGate never sends `~`. After the first valid
+  command from an S3, `~` lines are no longer recognised and no frames are
+  written to the link until the console takes the radio back (`scan on` over
+  USB) or the C5 restarts. Update chunks are binary and may contain `0A 7E`,
+  so this also protects a firmware update.
+- **It never blocks the scan.** A frame that doesn't fit in the UART transmit
+  buffer is dropped. The link carries about 92 KB/s and full-rate readings
+  with 8 entries need about 135 KB/s, so expect gaps. Readings carry the C5's
+  own timestamps, so a gap doesn't shift lap times. A long reply such as
+  `status` can be lost in the stream: send `~scan off` first, then `~scan on`.
+- **Queue.** Up to 4 lines wait to be handled; more are dropped.
+- **Other traffic to skip.** The bridge also sees the `S` heartbeat lines meant
+  for an S3, and any bytes relayed with `bp`.
+- **USB still works.** With both hosts connected, both get every reply. USB
+  writes then stop waiting for buffer space.
+- **Firmware updates.** A bridge can update the C5 with the commands in
+  [Firmware update](#firmware-update-firmware-3), acting as the S3. `U` gives
+  it the link as an S3, so `~` lines are ignored until the restart. Afterwards
+  send `~node confirm-standalone` within 60 s, or the C5 goes back to the
+  previous image. If an update fails before the restart, power-cycle the C5
+  to get the console back.
