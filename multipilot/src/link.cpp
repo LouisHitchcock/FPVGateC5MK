@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "driver/usb_serial_jtag.h"
+#include "esp_timer.h"
 #include "frame.h"
 #include "freertos/FreeRTOS.h"
 
@@ -26,7 +27,53 @@ bool hostSpoke = false;
 bool (*byteHandler)(uint8_t) = nullptr;
 char pushed[160];
 bool linePushed = false;
+// Bridge on the link UART: a few queued lines and the mirror writer.
+bool (*mirror)(const uint8_t*, size_t) = nullptr;
+int64_t uartHostUntilUs = 0;
+constexpr int kUartQueue = 4;
+char uartQueue[kUartQueue][160];
+int uartHead = 0, uartCount = 0;
+bool bridgeLine = false, lineStart = true;
+char bridgeBuf[160];
+size_t bridgeLen = 0;
 }  // namespace
+
+void setMirror(bool (*writer)(const uint8_t*, size_t)) { mirror = writer; }
+
+bool uartHostActive() { return mirror && esp_timer_get_time() < uartHostUntilUs; }
+
+bool uartByte(uint8_t c, bool nodeActive) {
+    if (bridgeLine) {
+        if (c == '\n' || c == '\r') {
+            bridgeLine = false;
+            lineStart = true;
+            uartLine(bridgeBuf, bridgeLen);
+        } else if (bridgeLen < sizeof bridgeBuf) {
+            bridgeBuf[bridgeLen++] = (char)c;
+        }
+        return true;
+    }
+    // Update chunks are binary and can hold "\n~", so nothing is taken out
+    // once an S3 has the link.
+    if (lineStart && c == '~' && !nodeActive) {
+        bridgeLine = true;
+        bridgeLen = 0;
+        return true;
+    }
+    lineStart = c == '\n' || c == '\r';
+    return false;
+}
+
+void uartLine(const char* text, size_t len) {
+    uartHostUntilUs = esp_timer_get_time() + (int64_t)kUartHostMs * 1000;
+    if (!len) return;   // keepalive
+    if (uartCount == kUartQueue) return;   // the bridge waits for replies; a flood is dropped
+    if (len > sizeof uartQueue[0] - 1) len = sizeof uartQueue[0] - 1;
+    char* slot = uartQueue[(uartHead + uartCount) % kUartQueue];
+    memcpy(slot, text, len);
+    slot[len] = 0;
+    ++uartCount;
+}
 
 void begin() {
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
@@ -36,15 +83,22 @@ void begin() {
 }
 
 bool send(uint8_t type, const void* payload, uint16_t len, int waitMs) {
-    if (binaryMode || !hostSpoke) return false;
+    bool usb = !binaryMode && hostSpoke;
+    bool uart = uartHostActive();
+    if (!usb && !uart) return false;
     size_t n = mp::frameEncode(type, payload, len, txBuf, sizeof txBuf);
     if (!n) return false;
+    bool sent = false;
     // The driver copies the whole frame into its ring buffer or nothing.
-    if (usb_serial_jtag_write_bytes(txBuf, n, pdMS_TO_TICKS(waitMs)) != (int)n) {
-        ++dropCount;
-        return false;
+    if (usb) {
+        if (usb_serial_jtag_write_bytes(txBuf, n, pdMS_TO_TICKS(uart ? 0 : waitMs)) == (int)n) sent = true;
+        else ++dropCount;
     }
-    return true;
+    if (uart) {
+        if (mirror(txBuf, n)) sent = true;
+        else if (!usb) ++dropCount;
+    }
+    return sent;
 }
 
 void say(const char* fmt, ...) {
@@ -59,6 +113,15 @@ void say(const char* fmt, ...) {
 }
 
 const char* pollLine() {
+    if (uartCount) {
+        strncpy(line, uartQueue[uartHead], sizeof line - 1);
+        line[sizeof line - 1] = 0;
+        uartHead = (uartHead + 1) % kUartQueue;
+        --uartCount;
+        lineLen = 0;   // a partial USB line is dropped, as a host switch would
+        lineOverflow = false;
+        return line;
+    }
     if (linePushed) {
         linePushed = false;
         strncpy(line, pushed, sizeof line - 1);
