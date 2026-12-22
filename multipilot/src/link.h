@@ -27,6 +27,20 @@ bool sendRaw(const uint8_t* data, size_t size);
 // byte handler had USB, and that ended its session.
 void pushLine(const char* line);
 
+// Second console host on the link UART: a bridge, such as a Bluetooth LE module
+// wired in place of the FPVGate S3. See "Bridge on the link UART" in
+// docs/LINK_PROTOCOL.md. nodelink passes every received byte to uartByte(),
+// which returns true for bytes that belong to a bridge line ("~<command>\n");
+// the rest is S3 protocol. Each bridge line, an empty "~" included, keeps the
+// UART host alive for kUartHostMs. While it is, every frame is also written
+// through the mirror writer, which must not block: it returns false when it has
+// no room and the frame is dropped, so a slow bridge never stalls the scanner.
+constexpr int kUartHostMs = 3000;
+void setMirror(bool (*writer)(const uint8_t*, size_t));
+bool uartByte(uint8_t c, bool nodeActive);
+void uartLine(const char* text, size_t len);
+bool uartHostActive();
+
 }  // namespace hostlink
 
 #endif

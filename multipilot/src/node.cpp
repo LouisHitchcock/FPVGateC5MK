@@ -131,6 +131,8 @@ void fillHealth(node::Health* out) {
     out->uartDriverErrors = fifoOverflows + bufferFull + frameErrors + parityErrors;
 }
 
+bool hostMirror(const uint8_t* data, size_t len);   // bridge on the link UART, below
+
 struct UartIo : node::Io {
     bool echo = false;
     void write(const char* line, size_t n) override {
@@ -473,6 +475,7 @@ void begin(node::RadioPort* radio, bool radioOk) {
     if (esp_read_mac(factoryMac, ESP_MAC_EFUSE_FACTORY) == ESP_OK) core->setFactoryMac(factoryMac);
     rh.setIdentity(version, plus ? plus : "ESP32-C5");
     hostlink::setByteHandler(usbByte);
+    hostlink::setMirror(hostMirror);
     esp_ota_img_states_t state;
     onTrial = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
               state == ESP_OTA_IMG_PENDING_VERIFY;
@@ -483,6 +486,16 @@ void begin(node::RadioPort* radio, bool radioOk) {
     txPadCycleAt = esp_timer_get_time() + 12000000;
 #endif
 }
+
+namespace {
+// The UART half of the host link. Never blocks: no room, no frame.
+bool hostMirror(const uint8_t* data, size_t len) {
+    if (isActive || rhActive) return false;
+    size_t room = 0;
+    if (uart_get_tx_buffer_free_size(kUart, &room) != ESP_OK || room < len) return false;
+    return uart_write_bytes(kUart, data, len) == (int)len;
+}
+}  // namespace
 
 void poll() {
     // The length check is a lot cheaper than a read that finds nothing, and
@@ -504,6 +517,10 @@ void poll() {
     while ((n = uart_read_bytes(kUart, buf, sizeof buf, 0)) > 0) {
         rxBytes += n;
         lastRxMs = esp_timer_get_time() / 1000;
+        int keep = 0;   // S3 bytes left after the bridge's lines are taken out
+        for (int i = 0; i < n; ++i)
+            if (!hostlink::uartByte(buf[i], isActive)) buf[keep++] = buf[i];
+        n = keep;
         if (rhActive) continue;
         if (!enabled) continue;
         uint32_t before = core->reader.good;
@@ -528,6 +545,8 @@ namespace { uint32_t relayCount = 0; }
 
 bool relay(const uint8_t* data, size_t len) {
     if (isActive || !len) return false;
+    // A bridge also gets host frames on this TX. Both writes come from the scan
+    // task, so relayed bytes never land inside a frame.
     int written = uart_write_bytes(kUart, data, len);
     if (written < 0) return false;
     relayCount += (uint32_t)written;
