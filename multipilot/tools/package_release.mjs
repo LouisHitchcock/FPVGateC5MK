@@ -12,7 +12,7 @@ const assets = new URL(`.dev/release-v${version}/`, root);
 const names = ['bootloader.bin', 'firmware.bin', 'ota_data_initial.bin', 'partitions.bin'];
 const pending = [];
 const hashes = [];
-const boards = {c5mkaio: 'c5mkaio', xiaoc5: 'xiaoc5', c5zero: 'c5zero', c5zero_gpio11_12: 'c5zero1112'};
+const boards = {c5mkaio: 'c5mkaio', c5zero: 'c5zero'};
 for (const [env, board] of Object.entries(boards)) {
   const build = new URL(`multipilot/.pio/build/${env}/`, root);
   const files = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(new URL(name, build))])));

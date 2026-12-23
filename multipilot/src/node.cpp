@@ -139,6 +139,9 @@ void fillHealth(node::Health* out) {
 #if NODE_RH_UART
 // RH claimed the UART rather than USB (rhActive is set for both).
 bool rhOnUart = false;
+// Count of RH bytes seen on the UART since claimUart(); < 2 means a lone 0x22
+// has not been followed by a real RH handshake yet.
+uint32_t rhUartBytes = 0;
 // RH's frequency writes read between scan visits wait for the end of the
 // cycle: the scan's slot list must not change under it.
 bool inVisit = false, pendingFreq = false;
@@ -356,6 +359,7 @@ void releaseRh() {
 #if NODE_RH_UART
     if (rhOnUart) uart_set_rx_timeout(kUart, kRxTimeoutStock);
     rhOnUart = false;
+    rhUartBytes = 0;
     pendingFreq = false;
     core->onVisit = nullptr;
 #endif
@@ -381,8 +385,21 @@ bool consoleCommand(const char* line) {
 }
 
 bool usbByte(uint8_t byte) {
-    if (rhOnUart) return false;   // RH is on the UART: USB stays the console
     uint32_t nowMs = (uint32_t)(esp_timer_get_time() / 1000);
+#if NODE_RH_UART
+    if (rhOnUart) {
+        // Active RH on UART: USB stays the console. If UART was only claimed
+        // by a lone stray 0x22 or has gone idle past kIdleTimeoutMs, let USB's
+        // revision probe take over cleanly.
+        if (byte == rhusb::READ_REVISION_CODE && (rhUartBytes < 2 || rh.expired(nowMs))) {
+            releaseRh();
+        } else {
+            return false;
+        }
+    }
+#else
+    if (rhOnUart) return false;   // RH is on the UART: USB stays the console
+#endif
     if (!rhActive) {
         // Do not steal an active S3's radio. Only the RH revision probe claims USB.
         if (byte != rhusb::READ_REVISION_CODE || isActive || core->state() == node::State::ErrRf) return false;
@@ -448,6 +465,7 @@ void uartRhByte(uint8_t byte, uint32_t nowMs) {
             s3Reclaim = s3LineLen > 0;
         }
     }
+    ++rhUartBytes;
     rh.feed(byte, nowMs);
     statusled::activity();
 }
@@ -475,6 +493,7 @@ void serviceUart() {
 void claimUart(uint32_t nowMs) {
     rhActive = true;
     rhOnUart = true;
+    rhUartBytes = 0;
     isActive = true;
     core->onScanSample = rhSample;
     core->onVisit = serviceUart;
@@ -580,7 +599,12 @@ static void startUart() {
     configResult = routeResult = ESP_FAIL;
     installResult = uart_driver_install(kUart, 1024, 4096, 32, &uartEvents, 0);
     if (installResult == ESP_OK) configResult = uart_param_config(kUart, &c);
-    if (configResult == ESP_OK) routeResult = uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    if (configResult == ESP_OK) {
+        routeResult = uart_set_pin(kUart, NODE_UART_TX_PIN, NODE_UART_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+        // Keep an unconnected link RX pin solidly idle-high so floating-pin
+        // noise cannot generate false start bits (0x22 / 0xFF glitches).
+        if (routeResult == ESP_OK) gpio_set_pull_mode((gpio_num_t)NODE_UART_RX_PIN, GPIO_PULLUP_ONLY);
+    }
 }
 
 void begin(node::RadioPort* radio, bool radioOk) {
@@ -637,6 +661,7 @@ static void reclaimForS3() {
     s3Reclaim = false;
     if (!rhOnUart) return;
     releaseRh();
+    core->reader.discardPartial();
     ++s3Reclaims;
     gateBytes((const uint8_t*)s3Line, (int)s3LineLen);
 }
@@ -677,9 +702,6 @@ void poll() {
             if (rhOnUart) {
                 uartRhByte(b, lastRxMs);
                 if (s3Reclaim) {
-                    // Bytes kept before RH claimed the UART go first; the
-                    // rest of this read is the S3's.
-                    gateBytes(buf, keep);
                     keep = 0;
                     reclaimForS3();
                 }
