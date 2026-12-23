@@ -83,6 +83,9 @@ public:
     // Call only after claiming the radio. First byte must be READ_REVISION_CODE.
     void feed(uint8_t byte, uint32_t nowMs);
     bool expired(uint32_t nowMs) const;
+    // Between commands: the next byte starts a new one (also once a partial
+    // command has timed out, as feed() would treat it).
+    bool idle(uint32_t nowMs) const { return !needed_ || nowMs - lastByteMs_ >= kCommandTimeoutMs; }
     void sample(unsigned seat, uint16_t rawRssi, uint32_t sampleMs);
     void setIdentity(const char* version, const char* board);
     // 0 for riseMs turns the rejection off.

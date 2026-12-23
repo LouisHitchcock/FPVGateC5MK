@@ -621,6 +621,51 @@ void medianTests() {
     CHECK(plain.detect().medianMs == rhusb::RunningMedian::kMaxWindowMs);
 }
 
+// idle(): between commands, so a lone byte such as the bridge's 0xFF presence
+// probe can't be part of one.
+void idleTests() {
+    Port port;
+    rhusb::Core core(port);
+    core.begin(0);
+    CHECK(core.idle(0));
+    CHECK(read(core, port, 0x22, 10).size() == 2);   // a read is done at once
+    CHECK(core.idle(10));
+
+    // A write waits for its data and checksum.
+    core.feed(rhusb::WRITE_FREQUENCY, 20);
+    CHECK(!core.idle(20));
+    core.feed(0x16, 21);
+    CHECK(!core.idle(21));
+    CHECK(!core.idle(21 + rhusb::kCommandTimeoutMs - 1));
+    core.feed(0x1A, 22);
+    core.feed(0x16 + 0x1A, 23);
+    CHECK(core.idle(23));
+    CHECK(port.changes == 1 && !port.slots.empty() && port.slots[0] == 5658);
+
+    // A partial write that stops is abandoned after the command timeout,
+    // counted from its last byte, as feed() treats it.
+    core.feed(rhusb::WRITE_FREQUENCY, 100);
+    core.feed(0x16, 150);
+    CHECK(!core.idle(150 + rhusb::kCommandTimeoutMs - 1));
+    CHECK(core.idle(150 + rhusb::kCommandTimeoutMs));
+    const uint32_t later = 150 + rhusb::kCommandTimeoutMs;
+    CHECK(read(core, port, 0x22, later).size() == 2);   // the next byte starts a new command
+    CHECK(core.idle(later) && port.changes == 1);
+
+    // end() leaves nothing half-read.
+    core.feed(rhusb::WRITE_FREQUENCY, later + 1);
+    core.end();
+    CHECK(core.idle(later + 1));
+
+    // Across the 32-bit millisecond wrap.
+    rhusb::Core wrap(port);
+    wrap.begin(0xFFFFFFF0u);
+    wrap.feed(rhusb::READ_REVISION_CODE, 0xFFFFFFF0u);
+    wrap.feed(rhusb::WRITE_FREQUENCY, 0xFFFFFFF8u);
+    CHECK(!wrap.idle(0xFFFFFFF8u + 50));
+    CHECK(wrap.idle(0xFFFFFFF8u + rhusb::kCommandTimeoutMs));
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && !strcmp(argv[1], "--bridge")) return bridge();
     tests();
@@ -631,6 +676,7 @@ int main(int argc, char** argv) {
     mergeTests();
     smoothTests();
     medianTests();
+    idleTests();
     printf("RH USB: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }
