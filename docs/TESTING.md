@@ -145,7 +145,7 @@ and `node on` afterwards.
 ## Checklist after a change
 
 1. `bash test/run.sh` passes.
-2. All three C5 environments build. Build the host example if `host/` changed.
+2. Both C5 environments (`c5zero`, `c5mkaio`) build. Build the host example if `host/` changed.
 3. On hardware: 60 s with 8 pilots, ~1030 Hz per pilot, 0 gaps, 0 drops,
    0 bad records.
 4. `nodeprof` on the C5 if timing changed.

@@ -24,8 +24,9 @@ boards need their link pins set (section 3).
 ### Antenna
 
 Use an antenna made for 5.8 GHz. Some boards have an RF switch that selects
-between a PCB antenna and a connector; C5MK doesn't drive any switch GPIO, so
-check which antenna your board selects by default. The C5-Zero was tested
+between a PCB antenna and a connector. C5MK only drives the C5-Zero's (the
+`ant` command, `c5zero` image only), so on another board check which antenna
+it selects by default. The C5-Zero was tested
 with its default antenna path, and the XIAO ESP32-C5 (which has no antenna
 switch) with an external antenna on its connector.
 
@@ -105,7 +106,9 @@ board_build.cmake_extra_args =
 The pins have to go through `cmake_extra_args`: PlatformIO's `build_flags`
 don't reach the sources in an ESP-IDF build. Pick pins that aren't strapping
 pins or the USB pins (13, 14). GPIO11/12 only work with the UART0 console off,
-as `c5zero` sets it. Board names are at most 11 characters. After flashing, the
+as `c5zero` sets it. Board names are at most 11 characters. A name
+other than `c5zero` leaves out the C5-Zero's antenna switch and `ant` command.
+After flashing, the
 `node` console command shows `uart tx <n> rx <n>`; check it matches.
 
 `sdkconfig.defaults` sets 4 MB of flash, which suits any C5 module with 4 MB
