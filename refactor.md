@@ -2,12 +2,25 @@
 
 For the next reviewer, human or AI. Branch `refactor`, cut from `main` at 6639ef8.
 
-**Do not merge yet: the refactor has not run on hardware.** On a XIAO ESP32-C5 (`c5mkaio`, esptool verified every hash),
-`main` ran normally: 121 us per visit, about 1031 scans a second, no failed captures. After flashing this branch the C5
-never answered over USB. esptool cannot reach its ROM either, also after a USB re-enumeration and with all the Pi's USB
-ports switched off and on. A hung application should not block the ROM, so the cause is open: firmware, or a wedged board.
-Next: recover it by holding BOOT while plugging in, flash `main`, then this branch again.
-Everything below is from builds, PC tests and a simulated receiver.
+**Runs on hardware: one XIAO ESP32-C5 (`c5mkaio`), see "Bench results". No other board, RF source or S3 has been tried.**
+
+## Start-up faults (in `main` too)
+
+Found on a XIAO ESP32-C5 (rev 1.0, `c5mkaio`), both worked around in `multipilot/src/early_boot.cpp`:
+
+1. **Crash on the first boot after a USB reset**, then a restart that works. `main` did it 10 times out of 10, unseen because
+   there is no console. The bootloader hands over at 80 MHz taken from the 240 MHz PLL; code read from flash then sometimes
+   arrives 6 bits out of place. Whether it hits depends on where the linker put the start-up code: about half the layouts tried.
+   Running from the crystal until IDF selects 240 MHz cured all 5 layouts that crashed (first tried as a wrapper around
+   `pmu_init`; the final one sits a step earlier, at `esp_rtc_init`, and booted in all 4 builds tried).
+   Waiting, invalidating the cache, resetting the modem or bypassing the root clock gating did not cure it.
+2. **Hang in the ROM at the next USB reset after a clean boot**, out of reach of esptool until a replug with BOOT held. IDF
+   stops the UART0 clock when the console is not on UART0 (espressif/esp-idf issue 18089). Fault 1 hid this in `main`: the
+   restart after the crash skips that step. The first build of this branch booted cleanly, so it hung.
+
+A build without the second workaround hung at every USB reset. With both, 27 USB resets in a row each gave one clean boot
+(12 on a watchdog build, 15 on the project build). Power-on resets were not counted. Why the PLL state corrupts fetches is not
+known; the cure was found by comparing registers between a bad boot and a good one. Worth reporting to Espressif.
 
 ## What changed
 
@@ -28,6 +41,7 @@ Everything below is from builds, PC tests and a simulated receiver.
 | `bench.*` | timing, capture and RF research commands |
 | `node.*` | who has the radio: host, RotorHazard (USB or UART) or nobody |
 | `uart_link.*` | link UART driver, pads, counters, pad bench commands |
+| `early_boot.cpp` | workarounds for the two start-up faults above |
 | `ota_port.*`, `health.*`, `node_view.*`, `store.*`, `antenna.*` | image writing, H data, USB view, NVS, C5-Zero antenna |
 
 `NODE_RH_UART` is one constant now rather than twelve `#if` blocks; the UART side is always compiled, and dropped by the
@@ -55,6 +69,23 @@ The dashboard's script is an ES module, so it no longer renders from `file://`; 
 - `node map` needs both values. `cmp` refuses a count outside 1-1000 instead of using 100.
 - `node diag` ends its `image=` line with `rhRetries=`.
 
+## Bench results
+
+XIAO ESP32-C5 on a Raspberry Pi over USB, nothing transmitting:
+
+| | main | refactor |
+|---|---|---|
+| node scan, us per visit | 121.0 | 120.8 |
+| hop / direct dump / meter, us | 398.5 / 54.9 / 420.5 | 398.6 / 55.0 / 422.3 |
+| USB scan cycle, us average | 943 | 943 |
+| failed captures, `sramtest` words changed | 0, 0 | 0, 0 |
+
+- Radio registers (`regs`) are identical. Both versions drop about 420 to 550 records in one gap of 0.4 to 0.5 s when a
+  recording starts.
+- Bad console input (`capture` with only spaces, `gain 3x`, `cmp 0` and others) prints the usage and the firmware carries on.
+- RotorHazard's Python interface: 8 nodes found, tuned and read back, 300 lap-stat reads with none failed. A Rust RotorHazard
+  server also finds all 8.
+
 ## Checks run
 
 - `bash test/run.sh`, and the four browser suites with Node 24: all pass. New: `test_args.cpp`, `test_c5_link.mjs`, an `H` length case.
@@ -66,26 +97,26 @@ The dashboard's script is an ES module, so it no longer renders from `file://`; 
 
 | BSS headroom, bytes | main | refactor |
 |---|---|---|
-| c5zero | 2528 | 2472 |
-| c5zero_gpio11_12 | 2752 | 2720 |
-| c5mkaio | 6672 | 6624 |
-| c5mkaio_rhuart | 6400 | 6384 |
-| xiaoc5 | 6432 | 6400 |
+| c5zero | 2528 | 2216 |
+| c5zero_gpio11_12 | 2752 | 2464 |
+| c5mkaio | 6672 | 6368 |
+| c5mkaio_rhuart | 6400 | 6128 |
+| xiaoc5 | 6432 | 6144 |
 
 - `capture_web.mjs` in headless Chrome: every page and size passes. A scratch script also drove the real dashboard, timer
   and VTX pages against a fake Web Serial C5: connect, 1000 records/s with none lost, capture, CSV, unplug, replug, disconnect.
 
 ## Not checked
 
-- Any hardware: RF, scan rate, USB, UART, RH discovery, an update over the link, the LED or the antenna switch.
+- On hardware: any real video signal or lap, the UART link, an update from the S3, the LED, the antenna switch, the C5-Zero,
+  RotorHazard over UART, and the RotorHazard retry after failed captures (tested on the PC only).
 - WebUSB on Android. README screenshots and GIFs were not regenerated (the pages look the same).
 
-Suggested bench order: `status` and `timer` on each board, `nodeprof` with 8 pilots against `main`, RH over USB with a replug,
-one S3 update and rollback, then the timer page with an unplug mid-session.
+Suggested bench order: repeated USB resets on a C5-Zero, a lap with a real transmitter, RH over USB with a replug, one S3 update and rollback, then the timer page with an unplug mid-session.
 
 ## Left alone, worth a decision
 
-- **C5-Zero has about 2.4 KB of static RAM left** before the capture bank; the docs said 9 KB. The next feature may not link.
+- **C5-Zero has about 2.2 KB of static RAM left** before the capture bank; the docs said 9 KB. The next feature may not link.
 - `c5zero_gpio11_12` is a C5-Zero but never drives the antenna switch on GPIO26 and has no `ant` command. If that is an
   oversight, set `ant` to 1 for `c5zero1112` in the board table; it needs a board to check.
 - CONTRIBUTING asks for an issue before a broad refactor. Upstream PR 15 edits `node.cpp`, `link.*` and `test_link.cpp`, so it will conflict.
