@@ -1,7 +1,6 @@
 // Settings shared by the firmware's modules: the band, the pilot slots and the
 // scan defaults. Portable (the PC tests use it). Per-board pins are in
-// ../boards.cmake, the version in ../CMakeLists.txt, ESP-IDF options in
-// ../sdkconfig.defaults.
+// ../CMakeLists.txt with the version, ESP-IDF options in ../sdkconfig.defaults.
 #ifndef C5MK_CONFIG_H
 #define C5MK_CONFIG_H
 

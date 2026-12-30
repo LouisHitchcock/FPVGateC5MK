@@ -1,7 +1,13 @@
 # Refactor handoff (temporary: delete before merging)
 
-For the next reviewer, human or AI. Branch `refactor`, cut from `main` at 6639ef8. Nothing has been
-flashed or run on a real C5: everything below is from builds, PC tests and a simulated receiver.
+For the next reviewer, human or AI. Branch `refactor`, cut from `main` at 6639ef8.
+
+**Do not merge yet: the refactor has not run on hardware.** On a XIAO ESP32-C5 (`c5mkaio`, esptool verified every hash),
+`main` ran normally: 121 us per visit, about 1031 scans a second, no failed captures. After flashing this branch the C5
+never answered over USB. esptool cannot reach its ROM either, also after a USB re-enumeration and with all the Pi's USB
+ports switched off and on. A hung application should not block the ROM, so the cause is open: firmware, or a wedged board.
+Next: recover it by holding BOOT while plugging in, flash `main`, then this branch again.
+Everything below is from builds, PC tests and a simulated receiver.
 
 ## What changed
 
@@ -52,6 +58,7 @@ The dashboard's script is an ES module, so it no longer renders from `file://`; 
 ## Checks run
 
 - `bash test/run.sh`, and the four browser suites with Node 24: all pass. New: `test_args.cpp`, `test_c5_link.mjs`, an `H` length case.
+- `test/run_linux_usb.sh` and `test_rh_usb.py` with RotorHazard's Python source on a Raspberry Pi: 6 of 6 each, on `main` and here.
 - Builds: `c5zero`, `c5mkaio`, `xiaoc5`, `c5zero_gpio11_12`, `c5mkaio_rhuart`, both `BENCH_` options together, and a custom-pin port.
 - `package_release.mjs 1.3.1` accepts the four release images (run in a scratch copy).
 - Against `main`: version strings and generated sdkconfigs identical. `NodeRadio` hop and measure have the same instruction
@@ -71,7 +78,6 @@ The dashboard's script is an ES module, so it no longer renders from `file://`; 
 ## Not checked
 
 - Any hardware: RF, scan rate, USB, UART, RH discovery, an update over the link, the LED or the antenna switch.
-- `test/run_linux_usb.sh` and `test_rh_usb.py`: they need RotorHazard's source and gevent. The bridge itself compiles.
 - WebUSB on Android. README screenshots and GIFs were not regenerated (the pages look the same).
 
 Suggested bench order: `status` and `timer` on each board, `nodeprof` with 8 pilots against `main`, RH over USB with a replug,
