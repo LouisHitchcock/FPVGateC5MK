@@ -10,7 +10,7 @@ against video still need validation.
 ## Setup
 
 1. Download the firmware for your board from the release, or build from
-   `multipilot` with `pio run -e c5zero` or `pio run -e xiaoc5`. Follow
+   `multipilot` with `pio run -e c5zero` or `pio run -e c5mkaio`. Follow
    [release/README.md](../release/README.md) to flash it. The same image supports
    both direct USB and the existing S3/UART connection; no mode-specific flash
    is needed.
@@ -199,8 +199,8 @@ byte order and API 35 data layouts; no Widscan58 firmware code was copied.
 
 ## RotorHazard on the link UART
 
-Built into both standard v1.3.2 boards (`c5zero` on GPIO5/4 and `c5mkaio` on
-D6/D7 = GPIO11/12, 921600 baud) via `NODE_RH_UART=1`, for a C5MK wired to a
+Built into both v1.3.2 boards (`c5zero` and `c5mkaio`, TX GPIO11 / RX GPIO12,
+921600 baud) via `NODE_RH_UART=1`, for a C5MK wired to a
 network bridge ([c5netbridge](https://github.com/jrwrodgers/c5netbridge),
 ESP32-P4-ETH, `LINK UART 22 23 921600`) instead of an FPVGate S3. The C5's USB
 stays the console and stays free for flashing while RotorHazard runs.

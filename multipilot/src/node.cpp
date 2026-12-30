@@ -28,17 +28,17 @@
 #include "soc/io_mux_reg.h"
 #include "status_led.h"
 
-// The link UART. Its own pins, so no boot or debug text ever reaches the S3.
-// On a XIAO-based FPVGate the link uses the old RX5808 pins, GPIO for GPIO:
-// S3 GPIO4 (D3, TX) -> C5 GPIO4, S3 GPIO5 (D4, RX) <- C5 GPIO5.
+// The link UART, on the same pins for every board: S3 GPIO4 (D3, TX) -> C5
+// GPIO12, S3 GPIO5 (D4, RX) <- C5 GPIO11. These are UART0's console pads, so
+// builds turn that console off (sdkconfig.c5mkaio.defaults).
 #ifndef NODE_UART_TX_PIN
-#define NODE_UART_TX_PIN 5   // to the S3's RX
+#define NODE_UART_TX_PIN 11  // to the S3's RX
 #endif
 #ifndef NODE_UART_RX_PIN
-#define NODE_UART_RX_PIN 4   // from the S3's TX
+#define NODE_UART_RX_PIN 12  // from the S3's TX
 #endif
-// RotorHazard's node protocol on the link UART too (platformio.ini
-// c5mkaio_rhuart), for a network bridge wired where an S3 would be.
+// RotorHazard's node protocol on the link UART too (on in both platformio.ini
+// boards), for a network bridge wired where an S3 would be.
 #ifndef NODE_RH_UART
 #define NODE_RH_UART 0
 #endif

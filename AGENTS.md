@@ -20,7 +20,7 @@ Firmware builds and test runners execute from `multipilot/` (not the repository 
 cd multipilot
 
 # Build receiver targets (includes link-time SRAM placement check)
-python -m platformio run -e c5zero -e c5mkaio -e xiaoc5
+python -m platformio run -e c5zero -e c5mkaio
 
 # Portable C++14 firmware/host/protocol suite (needs GNU C++14, Bash, Node, Python)
 bash test/run.sh

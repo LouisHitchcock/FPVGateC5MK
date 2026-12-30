@@ -5,7 +5,7 @@ reference; [HOST_IMPLEMENTATION.md](HOST_IMPLEMENTATION.md) explains how to
 build a host around it, and `host/c5host` implements it.
 
 UART, 921600 baud, 8N1, no flow control, 3.3 V. C5: UART1, pins per board
-(`NODE_UART_RX_PIN`/`NODE_UART_TX_PIN`, default RX GPIO4 / TX GPIO5). Source
+(`NODE_UART_RX_PIN`/`NODE_UART_TX_PIN`, default RX GPIO12 / TX GPIO11). Source
 of truth: `multipilot/src/node_core.h`.
 
 Two kinds of traffic share the wire: checksummed text lines (both ways) and
