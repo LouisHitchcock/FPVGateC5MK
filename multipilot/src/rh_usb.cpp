@@ -19,7 +19,6 @@ void put16(uint8_t* out, uint16_t value) {
 // later), or 0, and reads it back to check the write.
 constexpr uint16_t kSeatOffMhz = 1111;
 // A frequency the C5 tunes to; anything else (0 or kSeatOffMhz) is a seat that is off.
-bool tuned(uint16_t mhz) { return mhz >= 5180 && mhz <= 5917; }
 }  // namespace
 
 void Core::begin(uint32_t nowMs) {
@@ -27,10 +26,9 @@ void Core::begin(uint32_t nowMs) {
     if (detect_.medianMs && !medians_) medians_ = new (std::nothrow) RssiFilter[kSeats];
     lastCommandMs_ = lastByteMs_ = nowMs;
     for (auto& seat : seats_) seat = Seat{};
-    const uint16_t raceband[kSeats] = {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917};
-    for (unsigned i = 0; i < kSeats; ++i) seats_[i].frequency = raceband[i];
+    for (unsigned i = 0; i < kSeats; ++i) seats_[i].frequency = c5mk::kRaceband[i];
     // RH requires nonzero frequencies while discovering its hardware interface.
-    port_.frequencies(raceband);
+    port_.frequencies(c5mk::kRaceband);
     settleAll(nowMs);
     memset(stats_, 0, sizeof stats_);
 }
@@ -169,7 +167,7 @@ void Core::read(uint8_t command, uint32_t nowMs) {
         case READ_CURNODE_INDEX: case READ_NODE_SLOTIDX: out[0] = selected_; break;
         case READ_FREQUENCY: put16(out, seat.frequency); size = 2; break;
         // API 36: after a frequency write, nonzero means the receiver took it.
-        case TEST_RX_REGISTER: out[0] = tuned(seat.frequency) ? 1 : 0; break;
+        case TEST_RX_REGISTER: out[0] = c5mk::tunable(seat.frequency) ? 1 : 0; break;
         case READ_RHFEAT_FLAGS: put16(out, 0); size = 2; break;  // no STM32/bootloader features
         case READ_NODE_RSSI_PEAK: out[0] = seat.peak; break;
         case READ_NODE_RSSI_NADIR: out[0] = seat.nadir; break;
@@ -204,14 +202,14 @@ void Core::applyWrite(uint32_t nowMs) {
             break;
         case WRITE_FREQUENCY: {
             uint16_t frequency = (uint16_t)((input_[0] << 8) | input_[1]);
-            if (frequency && frequency != kSeatOffMhz && !tuned(frequency)) return;
+            if (frequency && frequency != kSeatOffMhz && !c5mk::tunable(frequency)) return;
             if (frequency != seat.frequency) {
                 uint8_t lap = seat.lap, enter = seat.enter, exit = seat.exit;
                 seat = Seat{};
                 seat.lap = lap; seat.enter = enter; seat.exit = exit;
                 seat.frequency = frequency;  // kept as written, for RH's read-back
                 uint16_t slots[kSeats];
-                for (unsigned i = 0; i < kSeats; ++i) slots[i] = tuned(seats_[i].frequency) ? seats_[i].frequency : 0;
+                for (unsigned i = 0; i < kSeats; ++i) slots[i] = c5mk::tunable(seats_[i].frequency) ? seats_[i].frequency : 0;
                 settleAll(nowMs);
                 port_.frequencies(slots);
             }
@@ -232,7 +230,7 @@ void Core::applyWrite(uint32_t nowMs) {
 void Core::sample(unsigned index, uint16_t rawRssi, uint32_t sampleMs) {
     if (index >= kSeats || rawRssi > 1023) return;
     Seat& seat = seats_[index];
-    if (!tuned(seat.frequency)) return;
+    if (!c5mk::tunable(seat.frequency)) return;
     uint8_t level = (uint8_t)(rawRssi / 4);
     if (level < 1) level = 1;
     if (level > 254) level = 254;

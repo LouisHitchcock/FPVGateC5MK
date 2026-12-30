@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { transportKind } from "../web/c5mk-link.js";
-import { UsbSerialPort, requestReceiver, knownReceivers, watchReceivers, receiverProblem } from "../web/dashboard-transport.js";
+import { transportKind, samePort, UsbSerialPort, requestReceiver, knownReceivers, watchReceivers, receiverProblem } from "../web/usb-port.js";
 
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 function useNavigator(value) { Object.defineProperty(globalThis, "navigator", {value, configurable:true}); }
@@ -63,6 +62,12 @@ assert.equal(disconnected.device,device);
 const before = connected;
 usb.dispatchEvent(Object.assign(new Event("connect"),{device:{vendorId:1,productId:1}}));
 assert.equal(connected,before,"ignore unrelated USB devices");
+assert.ok(samePort(connected,disconnected) && !samePort(connected,{device:{}}) && !samePort(desktopPort,connected));
+const halts = [];
+const stalled = new UsbSerialPort({...device,transferIn:async()=>({status:"stall"}),clearHalt:async(...a)=>halts.push(a)});
+await stalled.open();
+assert.equal((await stalled.readable.getReader().read()).value.length,0);
+assert.deepEqual(halts,[["in",2]],"a stalled endpoint is cleared, not polled for ever");
 let cleaned = false;
 const broken = new UsbSerialPort({...device,
   claimInterface:async()=>{throw new Error("interface busy");},
@@ -97,4 +102,4 @@ assert.equal(transportKind(), "serial");
 
 if (originalNavigator) Object.defineProperty(globalThis,"navigator",originalNavigator); else delete globalThis.navigator;
 if (originalWindow) Object.defineProperty(globalThis,"window",originalWindow); else delete globalThis.window;
-console.log("Dashboard transport: desktop serial, Android CDC setup, capture bytes, writes, cancellation, reconnection and error cleanup passed");
+console.log("USB port: desktop serial, Android CDC setup, capture bytes, writes, cancellation, reconnection and error cleanup passed");

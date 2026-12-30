@@ -170,7 +170,7 @@
 </footer>
 
 <script type="module">
-import { C5Link, whyNoTransport } from "../c5mk-link.js";
+import { C5Link, receiverProblem } from "../c5mk-link.js";
 import { mountVtxCheck } from "../vtxpanel.js";
 
 const $ = id => document.getElementById(id);
@@ -194,7 +194,7 @@ link.addEventListener("state", e => {
 $("btnConnect").onclick = () => link.connect();
 
 if (!link.kind) {
-  $("noUsb").textContent = whyNoTransport();
+  $("noUsb").textContent = receiverProblem();
   $("noUsb").hidden = false;
   $("btnConnect").disabled = true;
 } else {

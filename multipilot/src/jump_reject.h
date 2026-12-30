@@ -4,6 +4,11 @@
 #define C5MK_JUMP_REJECT_H
 #include <stdint.h>
 namespace rhusb {
+// A VTX powering on or changing channel jumps off the noise floor in a few
+// ms; a quad flying in needs hundreds of ms to rise that far. Such a jump is
+// hidden from RH (RSSI, history, NodePeak and crossing) for holdMs and dropped
+// if it falls back sooner; one that lasts is shown and counts as usual, a
+// crossing timed from its peak like any other. riseMs 0 turns this off.
 struct Reject {
     uint16_t riseMs = 30;
     uint16_t holdMs = 90;

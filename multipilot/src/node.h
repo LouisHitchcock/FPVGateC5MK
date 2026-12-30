@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "args.h"
 #include "node_core.h"
 
 namespace nodelink {
@@ -23,8 +24,8 @@ bool rhUsbActive();
 // Leaving node mode drops the frequency (status ERR_FREQ, MHz 0) so the
 // scanner can use the radio; the S3's next F command takes it back.
 void deactivate();
-// USB console: "node ..." (args may be null).
-void console(char* args);
+// USB console: the arguments of "node ...".
+void console(Args& args);
 // A new image from an update runs on trial and is rolled back unless this is
 // called within a minute: done on a checksummed UART Q or explicit standalone
 // confirmation.
@@ -37,8 +38,8 @@ void confirmImage();
 bool relay(const uint8_t* data, size_t len);
 // Total bytes relayed since boot.
 uint32_t relayed();
-// A line for the USB status page.
-void describe(char* out, size_t cap);
+// The node's part of the console's `status`.
+void printStatus();
 
 }  // namespace nodelink
 

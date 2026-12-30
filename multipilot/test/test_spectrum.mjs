@@ -67,11 +67,12 @@ assert.equal(rejected.listeners, 0, "failed writes clean up the record listener"
 const page = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const controls = [{disabled:false}], elements = {vtxMount:{},vtxSub:{}};
 const sent = [];
-const context = vm.createContext({ EventTarget, port:{}, pilots:[{mhz:5658},{mhz:5732}],
+const receiver = {connected:true, setChannels:async list=>sent.push("pilots " + list.join(","))};
+const context = vm.createContext({ EventTarget, link:receiver, pilots:[{mhz:5658},{mhz:5732}],
   mode:"scan", scanning:true, performance:{now:()=>100},
-  document:{querySelectorAll:()=>controls}, $:id=>elements[id], send:async line=>sent.push(line),
+  document:{querySelectorAll:()=>controls}, $:id=>elements[id],
 });
-vm.runInContext(page.slice(page.indexOf("const vtxLink ="), page.indexOf("// Always on the dashboard")) + "\nglobalThis.adapters = {vtxLink,spectrumLink};", context);
+vm.runInContext(page.slice(page.indexOf("const vtxLink ="), page.indexOf("function onRecord(")) + "\nglobalThis.adapters = {vtxLink,spectrumLink};", context);
 const {spectrumLink, vtxLink} = context.adapters;
 assert.equal(spectrumLink.beginCheck(), true);
 assert.equal(controls[0].disabled, true);
@@ -91,7 +92,7 @@ assert.equal(vtxLink.beginCheck(), true);
 assert.equal(spectrumLink.beginCheck(), false);
 vtxLink.endCheck();
 assert.equal(spectrumLink.beginCheck(), true);
-context.port = null;
+receiver.connected = false;
 const count = sent.length;
 await spectrumLink.endCheck();
 assert.equal(sent.length, count, "disconnect never restores channels to another receiver");

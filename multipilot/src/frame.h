@@ -7,6 +7,7 @@
 #ifndef MP_FRAME_H
 #define MP_FRAME_H
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -20,6 +21,12 @@ uint16_t crc16x25(const uint8_t* p, size_t n, uint16_t crc = 0xFFFF, bool finish
 
 // Writes the frame into out; returns its size, or 0 if cap is too small.
 size_t frameEncode(uint8_t type, const void* payload, uint16_t len, uint8_t* out, size_t cap);
+
+// A level in dB as a record carries it, clamped short of the failed-dump mark.
+inline int16_t centiDb(float db) {
+    float c = roundf(db * 100);
+    return (int16_t)(c > 32767 ? 32767 : c < -32767 ? -32767 : c);
+}
 
 // The 'R' record: one per scan cycle.
 #pragma pack(push, 1)

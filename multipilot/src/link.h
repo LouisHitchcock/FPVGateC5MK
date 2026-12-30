@@ -7,6 +7,8 @@
 
 namespace hostlink {
 
+constexpr unsigned kMaxConsoleLine = 160;   // including the terminator
+
 void begin();
 // Sends one frame. Waits at most 2 ms for buffer space; on timeout the
 // frame is dropped and counted, so a stalled host never stalls the scanner.

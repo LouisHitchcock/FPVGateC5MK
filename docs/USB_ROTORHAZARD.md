@@ -138,6 +138,9 @@ actually want its extra race seats. The direct C5 does not use the plugin.
   `regs`, `pilots`, `gain` or `timer`, as sent by the dashboard or `mp.py`) ends
   the RH session and runs. Power-cycle before switching an
   actively S3-controlled receiver to standalone USB.
+- If 40 captures in a row fail (`ERR_RF`, red LED), the C5 starts the scan again
+  every 2 s while RH has it, as RH sends each frequency only once. `rhRetries`
+  in `node diag` counts the attempts.
 - Thresholds are held in RAM; RH supplies calibration from its saved profile.
   C5 receiver gain remains the existing stored node gain. USB firmware updating
   through RH's STM32 updater is not advertised; use the normal C5 flash tool.
