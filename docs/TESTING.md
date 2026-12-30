@@ -18,6 +18,7 @@ bash test/run.sh
   (slots off, bad lists rejected whole), record contents (CRC, mask, values,
   `dt`, sequence), slot order, a waiting command skipping a cycle, G in scan
   mode, failed captures flagged, F leaving scan mode.
+- `test_args.cpp`: the console's argument reader.
 - `test_host.cpp`: the reference host library (`host/c5host`) connected to
   the C5's protocol code through a simulated UART: start-up, readings and
   values per slot, timestamps and clock mapping, a corrupted record, a C5
@@ -37,6 +38,8 @@ USB and UART ownership switching still needs a physical board test. Passing
 the portable tests does not establish RF performance or USB driver behaviour.
 
 For the additional standalone browser suites, see [the developer test commands](DEVELOPMENT.md#testing).
+They need Node 20 or later. `test_c5_link.mjs` covers the pages' link to the C5: framing, loss counters,
+connecting, and the clock across a wrap, an unplug and a C5 restart.
 
 ## Linux serial integration (no Pi or C5 required)
 

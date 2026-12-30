@@ -1,10 +1,9 @@
 <!DOCTYPE html>
 <!-- FPVGate C5MK live dashboard. Published at https://c5mk.fpvgate.xyz from
-     this file (.github/workflows/dashboard.yml); it also works opened straight
-     from disk. Uses Web Serial on desktop or WebUSB on Android over HTTPS.
-     Everything runs in the
-     page: no server, nothing sent anywhere. Frame format: multipilot/src/frame.h;
-     console commands: `help` on the C5. -->
+     this file (.github/workflows/dashboard.yml); to run it locally, serve this
+     folder over HTTP. Uses Web Serial on desktop or WebUSB on Android over
+     HTTPS, through c5mk-link.js like the timer and VTX pages. Everything runs
+     in the page: nothing is sent anywhere. Console commands: `help` on the C5. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -556,8 +555,11 @@
   </div>
 </dialog>
 
-<script>
-"use strict";
+<script type="module">
+import { C5Link, BANDS, BAND_LABEL, FLAG, MIN_MHZ, MAX_MHZ, channelName, receiverProblem } from "./c5mk-link.js";
+import { mountSpectrum } from "./spectrum.js";
+import { mountVtxCheck } from "./vtxpanel.js";
+
 // RF above the LO appears at negative baseband frequency in the C5's dumps
 // (kSpectrumSign in src/meter.h). The spectrum view uses it to label RF offsets.
 const SPECTRUM_SIGN = -1;
@@ -565,18 +567,7 @@ const FS_MHZ = 80;
 // Channel slot N always wears colour N: the 8-hue categorical palette, steps
 // chosen and checked for a dark surface.
 const COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
-// Public 5.8 GHz FPV channel tables, MHz.
-const BANDS = {
-  R: [5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917],
-  A: [5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725],
-  B: [5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866],
-  E: [5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945],
-  F: [5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880],
-  L: [5362, 5399, 5436, 5473, 5510, 5547, 5584, 5621],
-};
-const BAND_LABEL = { R: "Raceband", A: "Boscam A", B: "Boscam B", E: "Boscam E", F: "Fatshark", L: "Lowband" };
-const MIN_MHZ = 5180, MAX_MHZ = 5917, MAX_PILOTS = 8;   // what the C5's PLL reaches (README)
-const FLAG = { FAIL: 1, GAIN: 2, CLIP: 4, FALLBACK: 8 };
+const MAX_PILOTS = 8;
 const HISTORY_S = 65;
 // Every reading also goes into a 5 ms summary per channel (first, lowest,
 // highest and last value). Charts wider than ~5 ms per pixel draw from it, so
@@ -613,19 +604,12 @@ function summaryTrim(s, tCut) {
   if (n) for (const k of ["t", "fFirst", "fLast", "fMin", "fMax", "rMin", "rMax"]) s[k].splice(0, n);
 }
 const $ = id => document.getElementById(id);
+const link = new C5Link();
 
 // Web Serial only exists on secure pages. The hosted copy forces HTTPS, but an
 // http:// link or bookmark can still land here first.
 if (location.protocol === "http:" && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
   location.replace("https://" + location.host + location.pathname + location.search + location.hash);
-}
-
-function channelName(mhz) {
-  for (const b of ["R", "F", "E", "A", "B", "L"]) {   // Raceband first for shared frequencies
-    const i = BANDS[b].indexOf(mhz);
-    if (i >= 0) return b + (i + 1);
-  }
-  return mhz + "";
 }
 
 // ---- messages ------------------------------------------------------------------
@@ -661,32 +645,48 @@ function slog(kind, text) {
   if (sessionLog.length > SESSION_LOG_MAX) sessionLog.splice(0, sessionLog.length - SESSION_LOG_MAX);
 }
 
-// Per-second counters, filled by feed(), onRecord() and frame().
-const health = { bytes: 0, rec: 0, maxRun: 0, renderMax: 0, lost0: 0, drops0: null, crc0: 0, tick: 0 };
+// Since the last health line: the slowest frame, and the link's counters then.
+const health = { renderMax: 0, tick: 0, before: { ...link.stats } };
 setInterval(() => {
   const now = performance.now(), lag = health.tick ? Math.max(0, now - health.tick - 1000) : 0;
   health.tick = now;
-  if (!port) return;
-  const lost = link.lost - health.lost0, drops = health.drops0 === null ? 0 : link.drops - health.drops0;
+  if (!link.connected) return;
+  const total = link.stats, was = health.before;
+  const lost = total.lost - was.lost, drops = total.drops - was.drops;
   let gap = 0;
   pilots.forEach(p => { const st = windowStats(p, 1); if (st) gap = Math.max(gap, st.gapMs); });
-  slog("health", `rx ${health.rec} rec/s ${(health.bytes / 1024).toFixed(1)} KB/s | lost +${lost} (longest run ${health.maxRun})` +
-    ` c5-drops +${drops} page-side +${Math.max(0, lost - drops)} | crc +${link.crc - health.crc0}` +
+  slog("health", `rx ${total.records - was.records} rec/s ${((total.bytes - was.bytes) / 1024).toFixed(1)} KB/s | lost +${lost} (longest run ${total.maxRun})` +
+    ` c5-drops +${drops} page-side +${Math.max(0, lost - drops)} | crc +${total.crc - was.crc}` +
     ` | cycle ${(lastCycleUs / 1000).toFixed(2)} ms gap ${gap.toFixed(1)} ms | draw ${health.renderMax.toFixed(1)} ms lag ${lag.toFixed(0)} ms` +
-    ` | totals lost ${link.lost} c5-drops ${link.drops} crc ${link.crc}`);
-  Object.assign(health, { bytes: 0, rec: 0, maxRun: 0, renderMax: 0, lost0: link.lost, drops0: link.drops, crc0: link.crc });
+    ` | totals lost ${total.lost} c5-drops ${total.drops} crc ${total.crc}`);
+  total.maxRun = 0;
+  health.renderMax = 0;
+  health.before = { ...total };
 }, 1000);
 
+// Saves text as a file named <name>-<now>.<ext>.
+function download(name, ext, type, text) {
+  const a = document.createElement("a"), url = URL.createObjectURL(new Blob([text], { type }));
+  a.href = url;
+  a.download = `${name}-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.${ext}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+const portName = () => {
+  const { usbVendorId, usbProductId } = link.port.getInfo();
+  return `USB ${(usbVendorId || 0).toString(16)}:${(usbProductId || 0).toString(16)}`;
+};
+
 function downloadLog() {
-  const info = port ? port.getInfo() : null;
   const head = [
     "C5MK live dashboard session log",
     `saved    ${new Date().toISOString()}`,
     `page     ${PAGE_VERSION} ${location.href}`,
     `browser  ${navigator.userAgent}`,
-    `port     ${info ? `connected, USB ${(info.usbVendorId || 0).toString(16)}:${(info.usbProductId || 0).toString(16)}` : "not connected"}`,
+    `port     ${link.connected ? `connected, ${portName()}` : "not connected"}`,
     `channels ${pilots.map(p => `${p.name} ${p.mhz}`).join(", ") || "none yet"}`,
-    `totals   records lost ${link.lost}, dropped on C5 ${link.drops}, CRC errors ${link.crc}`,
+    `totals   records lost ${link.stats.lost}, dropped on C5 ${link.stats.drops}, CRC errors ${link.stats.crc}`,
     "",
     "health lines, once a second: rx = records received; lost = gaps in the record sequence;",
     "c5-drops = records the C5 couldn't send because its USB buffer was full (the page wasn't",
@@ -698,61 +698,10 @@ function downloadLog() {
     "",
     "---- log ----",
   ];
-  const blob = new Blob([head.join("\n") + "\n" + sessionLog.join("\n") + "\n"], { type: "text/plain" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `c5mk-log-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.txt`;
-  a.click();
+  download("c5mk-log", "txt", "text/plain", head.join("\n") + "\n" + sessionLog.join("\n") + "\n");
 }
 
-// ---- framing ----------------------------------------------------------------
-function crc16x25(b, start, end) {
-  let c = 0xFFFF;
-  for (let i = start; i < end; i++) {
-    c ^= b[i];
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (c >>> 1) ^ 0x8408 : c >>> 1;
-  }
-  return (~c) & 0xFFFF;
-}
-
-let rxBuf = new Uint8Array(0);
-// lost, crc and drops count from the connection (drops: the C5's own counter,
-// which runs from its boot, less its value when counting started).
-const link = { crc: 0, lost: 0, drops: 0, lastSeq: -1, dropsBase: null, dropsRaw: 0, settleUntil: 0 };
-// Just after the port opens, the first bytes can be left over from before:
-// part of a frame, or records from before the C5 was reset by the open (some
-// browsers reset it). Gaps and CRC errors then aren't counted.
-const SETTLE_MS = 750;
-const settling = () => performance.now() < link.settleUntil;
-
-function feed(chunk) {
-  health.bytes += chunk.length;
-  const b = new Uint8Array(rxBuf.length + chunk.length);
-  b.set(rxBuf);
-  b.set(chunk, rxBuf.length);
-  let i = 0;
-  for (;;) {
-    while (i + 1 < b.length && !(b[i] === 0xA5 && b[i + 1] === 0x5A)) i++;
-    if (i + 5 > b.length) break;
-    const len = b[i + 3] | (b[i + 4] << 8);
-    if (len > 4096) { i += 2; continue; }
-    if (i + 7 + len > b.length) break;
-    const crc = b[i + 5 + len] | (b[i + 6 + len] << 8);
-    if (crc16x25(b, i + 2, i + 5 + len) !== crc) { if (!settling()) link.crc++; i += 2; continue; }
-    onFrame(String.fromCharCode(b[i + 2]), b.slice(i + 5, i + 5 + len));
-    i += 7 + len;
-  }
-  rxBuf = b.slice(Math.min(i, b.length));
-}
-
-const textDecoder = new TextDecoder();
-function onFrame(type, p) {
-  const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
-  if (type === "T") onText(textDecoder.decode(p));
-  else if (type === "R") onRecord(dv);
-  else if (type === "C") onCaptureChunk(dv, p);
-}
-
+// ---- what the C5 sends ---------------------------------------------------------
 // Console replies: everything goes to the log; a few lines also feed the header.
 let lastGainMax = null;
 function onText(text) {
@@ -777,19 +726,16 @@ function setRadio(text, kind) {
 
 // ---- RSSI records ------------------------------------------------------------
 let pilots = [];          // { mhz, name, hidden, t[], raw[], filt[], flags[], floor, lastFlags, clips }
-let tOffset = 0, tPrevUs = -1;   // unwraps the C5's 32-bit µs timestamps
 let lastCycleUs = 0, lastGain = null;
 let recording = false, recRows = [];
-
-function chipSeconds(us) {
-  if (tPrevUs >= 0 && us < tPrevUs && tPrevUs - us > 2 ** 31) tOffset += 2 ** 32;
-  tPrevUs = us;
-  return (us + tOffset) / 1e6;
-}
 
 function ensurePilots(list) {
   const same = list.length === pilots.length && list.every((m, k) => pilots[k].mhz === m);
   if (same) return;
+  if (recording && recRows.length) {   // the file has one set of columns
+    saveRecording();
+    notice("The channels changed, so the recording was saved. Press Record CSV to start another.");
+  }
   const hiddenBefore = new Set(pilots.filter(p => p.hidden).map(p => p.mhz));
   pilots = list.map(m => ({ mhz: m, name: channelName(m), hidden: hiddenBefore.has(m), t: [], raw: [], filt: [],
                              flags: [], floor: null, lastFlags: 0, clips: 0, s: newSummary() }));
@@ -798,18 +744,17 @@ function ensurePilots(list) {
 }
 
 // ---- VTX check -----------------------------------------------------------------
-// The panel (vtxpanel.js, shared with the vtx/ page) is loaded on first use.
-// While it retunes the C5, records go to it and the charts pause; afterwards
+// The panel (vtxpanel.js) is shared with the vtx/ page. While it retunes the C5, records go to it and the charts pause; afterwards
 // the channel list goes back, and records are ignored until they match it again
 // (late ones from the check would otherwise read as a channel change and clear
 // the history).
 const vtxLink = new EventTarget();
-Object.defineProperty(vtxLink, "connected", { get: () => !!port });
-vtxLink.send = line => send(line);
-vtxLink.setChannels = list => send("pilots " + list.join(","));
+Object.defineProperty(vtxLink, "connected", { get: () => link.connected });
+vtxLink.send = line => link.send(line);
+vtxLink.setChannels = list => link.setChannels(list);
 let vtxActive = false, spectrumActive = false, vtxRestore = null, vtxRestoreUntil = 0;
 function setRetuningControls(busy) {
-  document.querySelectorAll(".needs").forEach(el => { el.disabled = busy || !port; });
+  document.querySelectorAll(".needs").forEach(el => { el.disabled = busy || !link.connected; });
   $("vtxMount").inert = spectrumActive;
 }
 vtxLink.beginCheck = () => {
@@ -825,16 +770,16 @@ vtxLink.endCheck = () => {
   $("vtxSub").textContent = "which channel a quad is on, and its power";
   if (vtxRestore && vtxRestore.length) {
     vtxRestoreUntil = performance.now() + 2000;
-    send("pilots " + vtxRestore.join(","));
+    link.setChannels(vtxRestore);
   } else vtxRestore = null;
   setRetuningControls(false);
 };
 const spectrumLink = new EventTarget();
 let spectrumView = null;
-Object.defineProperty(spectrumLink, "connected", { get: () => !!port });
-spectrumLink.setChannels = list => send("pilots " + list.join(","));
+Object.defineProperty(spectrumLink, "connected", { get: () => link.connected });
+spectrumLink.setChannels = list => link.setChannels(list);
 spectrumLink.beginCheck = () => {
-  if (!port || vtxActive || spectrumActive || mode === "node" || !scanning || !pilots.length) return false;
+  if (!link.connected || vtxActive || spectrumActive || mode === "node" || !scanning || !pilots.length) return false;
   spectrumActive = true;
   vtxRestore = pilots.map(p => p.mhz);
   setRetuningControls(true);
@@ -842,96 +787,45 @@ spectrumLink.beginCheck = () => {
 };
 spectrumLink.endCheck = async () => {
   try {
-    if (port && vtxRestore?.length) {
+    if (link.connected && vtxRestore?.length) {
       vtxRestoreUntil = performance.now() + 2000;
-      await send("pilots " + vtxRestore.join(","));
+      await link.setChannels(vtxRestore);
     } else vtxRestore = null;
   } finally {
     spectrumActive = false;
     setRetuningControls(false);
   }
 };
-async function mountFullSpectrum() {
-  try {
-    const { mountSpectrum } = await import("./spectrum.js");
-    spectrumView = mountSpectrum($("spectrumMount"), spectrumLink, {
-      waterfall: $("wf"), waterfallNote: $("waterfallHelp"), historyControl: $("selWindow"), pauseControl: $("btnPause"),
-    });
-  } catch (e) {
-    $("spectrumMount").textContent = `Spectrum couldn't load: ${e.message}. Serve this folder over HTTP or HTTPS.`;
-  }
-}
-// Always on the dashboard, loaded with the page.
-async function mountVtx() {
-  try {
-    const m = await import("./vtxpanel.js");
-    m.mountVtxCheck($("vtxMount"), vtxLink);
-  } catch (e) {
-    $("vtxMount").innerHTML = `<p class="dim">The VTX check couldn't load (${e.message}). Browsers don't load it from a file on
-      disk: use <a href="https://c5mk.fpvgate.xyz/">c5mk.fpvgate.xyz</a>, or serve this folder (for example
-      <code>python -m http.server</code>).</p>`;
-  }
-}
-
-function onRecord(dv) {
-  const seq = dv.getUint16(0, true), count = dv.getUint8(2), hflags = dv.getUint8(3);
-  const drops = dv.getUint32(4, true);
-  lastCycleUs = dv.getUint32(8, true);
-  // The C5's drop counter only ever rises while it runs: if it fell, the C5
-  // restarted and what came before is stale. Count afresh from here.
-  const restarted = link.dropsBase !== null && drops < link.dropsRaw;
-  if (restarted && !settling()) slog("note", "the C5 restarted; counting from here");
-  if (link.dropsBase === null || restarted || settling()) {
-    link.dropsBase = drops;
-    link.lastSeq = -1;
-  }
-  link.dropsRaw = drops;
-  link.drops = drops - link.dropsBase;
-  if (link.lastSeq >= 0) {
-    const run = ((seq - link.lastSeq) & 0xFFFF) - 1;
-    if (run > 0) { link.lost += run; health.maxRun = Math.max(health.maxRun, run); }
-  }
-  link.lastSeq = seq;
-  health.rec++;
-  const recs = [];
-  for (let k = 0; k < count; k++) {
-    const o = 12 + 14 * k;
-    recs.push({ t: dv.getUint32(o, true), raw: dv.getInt16(o + 4, true), filt: dv.getInt16(o + 6, true),
-                mhz: dv.getUint16(o + 8, true), gain: dv.getUint8(o + 10), clips: dv.getUint8(o + 11),
-                flags: dv.getUint8(o + 12) });
+function onRecord(detail) {
+  const { cycleUs, nodeMode, settingsChanged, entries } = detail;
+  lastCycleUs = cycleUs;
+  if (spectrumActive && nodeMode) {
+    vtxRestore = null;
+    setMode("node");
+    setScanning(false);
+    spectrumLink.dispatchEvent(new Event("unavailable"));
+    return;
   }
   if (vtxActive || spectrumActive) {
-    const entries = recs.map(r => ({ t: chipSeconds(r.t), raw: r.flags & FLAG.FAIL ? NaN : r.raw / 100, filt: r.filt / 100,
-                                     mhz: r.mhz, gain: r.gain, clips: r.clips, flags: r.flags }));
-    if (spectrumActive && (hflags & 2)) {
-      vtxRestore = null;
-      setMode("node");
-      setScanning(false);
-      spectrumLink.dispatchEvent(new Event("unavailable"));
-      return;
-    }
-    (spectrumActive ? spectrumLink : vtxLink).dispatchEvent(new CustomEvent("record", { detail: { seq, cycleUs: lastCycleUs, entries } }));
+    (spectrumActive ? spectrumLink : vtxLink).dispatchEvent(new CustomEvent("record", { detail }));
     return;
   }
   let resumed = false;
   if (vtxRestore) {
-    const back = recs.length === vtxRestore.length && recs.every((r, k) => r.mhz === vtxRestore[k]);
+    const back = entries.length === vtxRestore.length && entries.every((r, k) => r.mhz === vtxRestore[k]);
     if (!back && performance.now() < vtxRestoreUntil) return;
     vtxRestore = null;
     resumed = true;
   }
-  ensurePilots(recs.map(r => r.mhz));
+  ensurePilots(entries.map(r => r.mhz));
   showLive();
-  if ((hflags & 1) && !resumed) pilots.forEach(p => { p.t.length = p.raw.length = p.filt.length = p.flags.length = 0; p.s = newSummary(); });
-  setMode(hflags & 2 ? "node" : "scan");
-  recs.forEach((r, k) => {
-    const p = pilots[k];
-    const failed = r.flags & FLAG.FAIL;
-    const t = chipSeconds(r.t);
+  if (settingsChanged && !resumed) pilots.forEach(p => { p.t.length = p.raw.length = p.filt.length = p.flags.length = 0; p.s = newSummary(); });
+  setMode(nodeMode ? "node" : "scan");
+  entries.forEach((r, k) => {
+    const p = pilots[k], { t, raw, filt } = r;
     // In node mode a record repeats each frequency's latest reading until
     // the host comes back to it: keep only new readings.
     if (p.t.length && t === p.t[p.t.length - 1]) return;
-    const raw = failed ? NaN : r.raw / 100, filt = r.filt / 100;
     p.t.push(t);
     p.raw.push(raw);
     p.filt.push(filt);
@@ -947,9 +841,9 @@ function onRecord(dv) {
       summaryTrim(p.s, tCut);
     }
   });
-  spectrumView?.updateLive(recs.map(r => ({ mhz: r.mhz, filt: r.flags & FLAG.FAIL ? NaN : r.filt / 100 })));
+  spectrumView?.updateLive(entries.map(r => ({ mhz: r.mhz, filt: r.flags & FLAG.FAIL ? NaN : r.filt })));
   if (recording) {
-    recRows.push([seq, ...recs.flatMap(r => [r.t, r.raw / 100, r.filt / 100, r.flags])].join(","));
+    recRows.push([detail.seq, ...entries.flatMap(r => [r.us, r.raw, r.filt, r.flags])].join(","));
     if (recRows.length % 125 === 0) $("recInfo").textContent = `${recRows.length} cycles`;
   }
 }
@@ -1086,9 +980,9 @@ function renderCards() {
   setStat("stCycle", lastCycleUs ? (lastCycleUs / 1000).toFixed(2) : "-");
   setStat("stRate", isFinite(minRate) ? minRate.toFixed(0) : "-", minRate < 110 ? "warn" : "");
   setStat("stGap", worstGap ? worstGap.toFixed(1) : "-", worstGap > 10 ? "warn" : "");
-  setStat("stSeq", link.lost, link.lost ? "bad" : "");
-  setStat("stCrc", link.crc, link.crc ? "bad" : "");
-  setStat("stDrops", link.drops, link.drops ? "warn" : "");
+  setStat("stSeq", link.stats.lost, link.stats.lost ? "bad" : "");
+  setStat("stCrc", link.stats.crc, link.stats.crc ? "bad" : "");
+  setStat("stDrops", link.stats.drops, link.stats.drops ? "warn" : "");
   setStat("stGain", lastGain === null ? "-" : lastGain + (lastGainMax ? ` / ${lastGainMax}` : ""));
 }
 
@@ -1432,7 +1326,7 @@ $("wf").addEventListener("mouseleave", () => { $("wfTip").style.display = "none"
 let cap = null;      // { id, lo, gain, total, words: Uint32Array, got }
 let spec = null;     // { f[], db[], lo, pilots[] }
 
-function onCaptureChunk(dv, p) {
+function onCaptureChunk(dv) {
   const id = dv.getUint16(0, true), lo = dv.getUint16(2, true), gain = dv.getUint8(4), bw = dv.getUint8(5);
   const total = dv.getUint16(6, true), first = dv.getUint16(8, true), count = dv.getUint16(10, true);
   if (!cap || cap.id !== id) cap = { id, lo, gain, bw, total, words: new Uint32Array(total), got: 0 };
@@ -1632,101 +1526,47 @@ function drawEditor() {
   $("edOk").disabled = !edSel.length;
 }
 
-// ---- serial --------------------------------------------------------------------
-let port = null, reader = null, writer = null, scanning = true, connecting = false;
-let receiverTransport = null;
-// Set by the Disconnect button: the page then leaves the board alone (no
-// reconnecting when it's replugged or reset, e.g. while it's being flashed)
-// until Connect is pressed or the page is reloaded.
-let userDisconnected = false;
+// ---- the connection --------------------------------------------------------------
+let scanning = true;
+const send = line => link.send(line);
 
-async function openPort(p, quiet) {
-  if (port || connecting) return;
-  connecting = true;
-  setConnState("busy", "Connecting…");
-  try {
-    await p.open({ baudRate: 115200, bufferSize: 1 << 16 });
-    // Keep DTR and RTS low so opening the port doesn't reset the C5.
-    await p.setSignals({ dataTerminalReady: false, requestToSend: false });
-  } catch (e) {
-    connecting = false;
-    setConnected(false);
-    slog("error", `open failed: ${e.message}`);
-    if (!quiet) {
-      const busy = /open|in use|access/i.test(e.message);
-      notice(busy ? "The receiver's port is in use. Close RotorHazard, serial monitors and other tabs using it, then press Connect."
-                  : `Couldn't open the receiver: ${e.message}`, "err");
+link.addEventListener("state", ({ detail: { connected, phase, error, quiet } }) => {
+  if (phase === "connecting") return setConnState("busy", "Connecting…");
+  setConnected(connected);
+  if (phase === "failed") {
+    slog("error", `open failed: ${error}`);
+    if (quiet) return;
+    notice(/open|in use|access|claim/i.test(error)
+      ? "The receiver's port is in use. Close RotorHazard, serial monitors and other tabs using it, then press Connect."
+      : `Couldn't open the receiver: ${error}`, "err");
+  } else if (phase === "connected") {
+    health.before = { ...link.stats };
+    slog("conn", `connected (${portName()}${quiet ? ", automatic" : ""})`);
+    notice("");
+    // A C5 that RotorHazard had, or that an S3 had stopped, starts scanning again.
+    if (!pilots.length) setTimeout(() => { if (!pilots.length) send("scan on"); }, 1500);
+    setTimeout(() => {
+      if (link.connected && !pilots.length) notice("Connected, but no readings yet. Is this a C5 running C5MK firmware? The Flash firmware button installs it.");
+    }, 4000);
+  } else {
+    const lost = phase === "lost";
+    spectrumLink.dispatchEvent(new Event("unavailable"));
+    if (error) {
+      log(`Link error: ${error}\n`, "err");
+      slog("error", `link error: ${error}`);
     }
-    return;
+    slog("conn", lost ? "disconnected (board unplugged or reset)" : "disconnected (Disconnect pressed)");
+    if (lost) notice("The receiver was disconnected. Plug it back in and the page reconnects.");
   }
-  port = p;
-  connecting = false;
-  writer = port.writable.getWriter();
-  Object.assign(link, { crc: 0, lost: 0, drops: 0, lastSeq: -1, dropsBase: null, dropsRaw: 0,
-                        settleUntil: performance.now() + SETTLE_MS });
-  rxBuf = new Uint8Array(0);
-  Object.assign(health, { lost0: 0, drops0: 0, crc0: 0 });
-  const info = p.getInfo();
-  slog("conn", `connected (USB ${(info.usbVendorId || 0).toString(16)}:${(info.usbProductId || 0).toString(16)}${quiet ? ", automatic" : ""})`);
-  notice("");
-  setConnected(true);
-  readLoop();
-  await send("status");
-  // A C5 that RotorHazard had, or that an S3 had stopped, starts scanning again.
-  if (!pilots.length) setTimeout(() => { if (port && !pilots.length) send("scan on"); }, 1500);
-  setTimeout(() => {
-    if (port && !pilots.length) notice("Connected, but no readings yet. Is this a C5 running C5MK firmware? The Flash firmware button installs it.");
-  }, 4000);
-}
-
-async function connect() {
-  if (!receiverTransport) { notice("USB controls are still loading. Please try again.", "err"); return; }
-  userDisconnected = false;
-  let p;
-  try {
-    p = await receiverTransport.requestReceiver();
-  } catch (e) {
-    return;   // picker closed
-  }
-  await openPort(p, false);
-}
-
-async function readLoop() {
-  reader = port.readable.getReader();
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (value) feed(value);
-    }
-  } catch (e) {
-    log(`Link error: ${e.message}\n`, "err");
-    slog("error", `link error: ${e.message}`);
-  } finally {
-    reader.releaseLock();
-    reader = null;
-  }
-  if (port) await disconnect(true);
-}
-
-async function disconnect(lost) {
-  const p = port;
-  port = null;
-  spectrumLink.dispatchEvent(new Event("unavailable"));
-  try { if (reader) await reader.cancel(); } catch (e) {}
-  try { if (writer) { writer.releaseLock(); writer = null; } } catch (e) {}
-  try { if (p) await p.close(); } catch (e) {}
-  setConnected(false);
-  slog("conn", lost ? "disconnected (board unplugged or reset)" : "disconnected (Disconnect pressed)");
-  if (lost) notice("The receiver was disconnected. Plug it back in and the page reconnects.");
-}
-
-async function send(line) {
-  if (!writer) return;
-  log("> " + line + "\n", "me");
-  slog("send", line);
-  await writer.write(new TextEncoder().encode(line.trim() + "\n"));
-}
+});
+link.addEventListener("record", e => onRecord(e.detail));
+link.addEventListener("text", e => onText(e.detail));
+link.addEventListener("capture", e => onCaptureChunk(e.detail));
+link.addEventListener("restart", () => slog("note", "the C5 restarted; counting from here"));
+link.addEventListener("sent", e => {
+  log("> " + e.detail + "\n", "me");
+  slog("send", e.detail);
+});
 
 function setConnState(state, text) {
   $("dot").className = "dot" + (state === "ok" ? " ok" : state === "busy" ? " busy" : "");
@@ -1756,17 +1596,18 @@ function showLive() {
 }
 
 // ---- controls ------------------------------------------------------------------
-$("btnConnect").onclick = connect;
-$("btnConnect2").onclick = connect;
-$("btnDisconnect").onclick = () => { userDisconnected = true; disconnect(false); };
+$("btnConnect").onclick = $("btnConnect2").onclick = () => link.connect();
+$("btnDisconnect").onclick = () => link.disconnect();
 $("btnLog").onclick = downloadLog;
 $("btnVtx").onclick = () => {
-  if (!port) { notice("Connect the receiver first: the VTX check is on the dashboard once it's connected.", "err"); return; }
+  if (!link.connected) { notice("Connect the receiver first: the VTX check is on the dashboard once it's connected.", "err"); return; }
   $("vtxSection").open = true;
   $("vtxSection").scrollIntoView({ behavior: "smooth", block: "start" });
 };
-mountVtx();
-mountFullSpectrum();
+mountVtxCheck($("vtxMount"), vtxLink);
+spectrumView = mountSpectrum($("spectrumMount"), spectrumLink, {
+  waterfall: $("wf"), waterfallNote: $("waterfallHelp"), historyControl: $("selWindow"), pauseControl: $("btnPause"),
+});
 $("btnScan").onclick = () => send(scanning ? "scan off" : "scan on");
 $("btnPause").onclick = () => {
   if (frozenEnd === null) { frozenEnd = chartView().tEnd; $("btnPause").textContent = "Resume"; $("btnPause").classList.add("on"); }
@@ -1774,25 +1615,21 @@ $("btnPause").onclick = () => {
 };
 $("btnFloor").onclick = () => pilots.forEach(p => { const s = windowStats(p, 2); if (s) p.floor = s.mean; });
 $("btnRec").onclick = () => {
-  if (!recording) {
-    recording = true;
-    recRows = [];
-    $("btnRec").textContent = "Stop and save";
-    $("btnRec").classList.add("on");
-    $("recInfo").textContent = "recording…";
-    return;
-  }
+  if (recording) return saveRecording();
+  recording = true;
+  recRows = [];
+  $("btnRec").textContent = "Stop and save";
+  $("btnRec").classList.add("on");
+  $("recInfo").textContent = "recording…";
+};
+function saveRecording() {
   recording = false;
   $("btnRec").textContent = "Record CSV";
   $("btnRec").classList.remove("on");
   const head = "seq," + pilots.map(p => `${p.name}_t_us,${p.name}_raw,${p.name}_filt,${p.name}_flags`).join(",");
-  const blob = new Blob([head + "\n" + recRows.join("\n") + "\n"], { type: "text/csv" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `c5mk-rssi-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.csv`;
-  a.click();
+  download("c5mk-rssi", "csv", "text/csv", head + "\n" + recRows.join("\n") + "\n");
   $("recInfo").textContent = `saved ${recRows.length} cycles`;
-};
+}
 $("btnAll").onclick = () => setAllHidden(false);
 $("btnNone").onclick = () => setAllHidden(true);
 $("btnEdit").onclick = openEditor;
@@ -1829,7 +1666,7 @@ $("edAdd").onclick = () => {
 $("edOk").onclick = () => {
   const list = [...edSel].sort((a, b) => a - b);
   $("editor").close();
-  if (list.length) send("pilots " + list.join(","));
+  if (list.length) link.setChannels(list);
 };
 
 // Advanced view, remembered between visits.
@@ -1845,25 +1682,15 @@ try { setAdvanced(localStorage.getItem(ADV_KEY) === "1"); } catch (e) { setAdvan
 
 setConnected(false);
 $("intro").hidden = false;
-async function setupReceiverTransport() {
+const problem = receiverProblem();
+if (problem) {
+  $("noSerial").textContent = problem;
+  $("noSerial").hidden = false;
   $("btnConnect").disabled = $("btnConnect2").disabled = true;
-  try {
-    receiverTransport = await import("./dashboard-transport.js");
-    const problem = receiverTransport.receiverProblem();
-    if (problem) { $("noSerial").textContent = problem; $("noSerial").hidden = false; return; }
-    $("btnConnect").disabled = $("btnConnect2").disabled = false;
-    receiverTransport.watchReceivers(
-      p => { if (!port && !userDisconnected) openPort(p, true); },
-      p => { if (port && (p === port || (p.device && p.device === port.device))) disconnect(true); },
-    );
-    const ports = await receiverTransport.knownReceivers();
-    if (ports[0] && !userDisconnected) await openPort(ports[0], true);
-  } catch (error) {
-    $("noSerial").textContent = `Couldn't load USB connection support: ${error.message}. Open the hosted site or serve this folder over HTTP or HTTPS.`;
-    $("noSerial").hidden = false;
-  }
+} else {
+  link.watch();
+  link.autoConnect();
 }
-setupReceiverTransport();
 
 let lastCards = 0, lastWaterfall = 0;
 function frame(ts) {
@@ -1879,6 +1706,14 @@ function frame(ts) {
 }
 window.addEventListener("resize", renderSpectrum);
 requestAnimationFrame(frame);
+</script>
+<script>
+// The page's modules don't load from a file on disk.
+if (location.protocol === "file:") {
+  const el = document.getElementById("noSerial");
+  el.textContent = "This page doesn't work opened from disk. Use c5mk.fpvgate.xyz, or serve this folder (for example python -m http.server).";
+  el.hidden = false;
+}
 </script>
 </body>
 </html>

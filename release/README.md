@@ -65,8 +65,7 @@ The repository's `release/<board>/` files contain the same bytes.
 
 ## Preparing release assets
 
-Set the version in `multipilot/CMakeLists.txt` and `multipilot/platformio.ini`
-(`C5MK_VERSION`), then build every release env:
+Set the version in `multipilot/CMakeLists.txt` (`C5MK_VERSION`), then build every release env:
 
 ```text
 pio run -d multipilot -e c5mkaio -e xiaoc5 -e c5zero -e c5zero_gpio11_12

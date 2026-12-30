@@ -12,7 +12,7 @@ namespace hostlink {
 namespace {
 constexpr size_t kMaxPayload = 1100;
 uint8_t txBuf[kMaxPayload + mp::kFrameOverhead];
-char line[160];
+char line[kMaxConsoleLine];
 size_t lineLen = 0;
 bool lineOverflow = false;
 uint32_t dropCount = 0;
@@ -24,7 +24,7 @@ bool binaryMode = false;
 // send a command first, and RH's first byte is its revision request.
 bool hostSpoke = false;
 bool (*byteHandler)(uint8_t) = nullptr;
-char pushed[160];
+char pushed[kMaxConsoleLine];
 bool linePushed = false;
 }  // namespace
 

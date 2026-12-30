@@ -64,7 +64,7 @@ const dashboardFixture = ({ pre, live }) => `${simSource}
   for(let attempts=0;!spectrumView && attempts<100;attempts++) await new Promise(r=>setTimeout(r,10));
   if(!spectrumView) throw new Error('Spectrum did not mount');
   setAdvanced(false);
-  port={close:async()=>{},getInfo:()=>({})};
+  link.connected=true;link.port={getInfo:()=>({})};
   setConnected(true);
   setRadio('radio live','');
   const SIM=createSim({channels:RACEBAND,pilots:DASHBOARD_PILOTS,seed:${DASH_SEED}});
@@ -77,7 +77,7 @@ const dashboardFixture = ({ pre, live }) => `${simSource}
       dv.setUint32(o,Math.round((T0+t+k*CYCLE/8)*1e6),true); dv.setInt16(o+4,Math.round(r.raw*100),true); dv.setInt16(o+6,Math.round(r.filt*100),true);
       dv.setUint16(o+8,mhz,true); dv.setUint8(o+10,30);
     });
-    onRecord(dv); n++;
+    link._frame("R",dv); n++;
   };
   while(n*CYCLE<${pre}) cycle();
   ${live ? `const p0=performance.now(), n0=n; setInterval(()=>{const target=n0+Math.floor((performance.now()-p0)/1.02); while(n<target) cycle();},15);` : ""}
@@ -144,11 +144,6 @@ const fixtures = {
 const server = http.createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,"http://localhost");
-    if(url.pathname==="/dashboard-transport.js") {
-      res.setHeader("Content-Type","text/javascript");
-      res.end("export const receiverProblem=()=>null;export const knownReceivers=async()=>[];export function watchReceivers(){};");
-      return;
-    }
     const relative=url.pathname.endsWith("/") ? url.pathname+"index.html" : url.pathname;
     const filename=path.resolve(web,"."+relative);
     if(!filename.startsWith(web+path.sep)) {res.writeHead(403);res.end();return;}

@@ -39,7 +39,7 @@ From `multipilot/`:
 
 ```sh
 bash test/run.sh
-node --test test/test_dashboard_transport.mjs test/test_rssi_graph.mjs test/test_spectrum.mjs
+node --test test/test_usb_port.mjs test/test_c5_link.mjs test/test_rssi_graph.mjs test/test_spectrum.mjs
 ```
 
 The portable suite uses the real protocol and timing code with simulated transport, synthetic meter signals and hardware stubs. See [testing and validation](TESTING.md) for recorded-data replay, Linux serial integration and bench checks. Explicitly record when a suite skips Node or Python.

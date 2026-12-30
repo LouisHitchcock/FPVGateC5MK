@@ -5,17 +5,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "rssi_filter.h"
+#include "config.h"
 #include "jump_reject.h"
-
-// Median window of an opt-in build; 0 (the default) keeps released behaviour.
-#ifndef C5_RH_MEDIAN_MS
-#define C5_RH_MEDIAN_MS 0
-#endif
+#include "rssi_filter.h"
 
 namespace rhusb {
 
-constexpr unsigned kSeats = 8;
+constexpr unsigned kSeats = c5mk::kSlots;
 constexpr uint32_t kCommandTimeoutMs = 100;
 constexpr uint32_t kIdleTimeoutMs = 5000;
 // After a frequency change no crossing starts for this long: the scan
@@ -28,13 +24,6 @@ constexpr uint32_t kShowBucketMs = 25;
 // The crossing flag RH reads stays set this long after a pass ends: RH reads
 // it about every 100 ms and a fast pass can be over EnterAt for less.
 constexpr uint32_t kShowCrossingMs = 250;
-
-// A VTX powering on or changing channel jumps off the noise floor in a few
-// ms; a quad flying in needs hundreds of ms to rise that far. Such a jump is
-// hidden from RH (RSSI, history, NodePeak and crossing) for holdMs and dropped
-// if it falls back sooner; one that lasts is shown and counts as usual, a
-// crossing timed from its peak like any other.
-
 
 // A quad passing a gate in a small room dips under ExitAt and back for a few
 // hundred ms (multipath). A pass therefore ends only once the level has stayed

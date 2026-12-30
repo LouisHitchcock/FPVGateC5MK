@@ -7,9 +7,10 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 
 class TrialEntryPoints(unittest.TestCase):
     def test_usb_dashboard_and_revision_probe_cannot_validate(self):
-        main = (SRC / "main.cpp").read_text()
         node = (SRC / "node.cpp").read_text()
-        self.assertNotIn("confirmImage(", main)
+        for source in SRC.glob("*.cpp"):
+            if source.name != "node.cpp":
+                self.assertNotIn("confirmImage(", source.read_text(), source.name)
         usb_handler = node.split("bool usbByte(", 1)[1].split("void rhSample(", 1)[0]
         self.assertNotIn("confirmImage(", usb_handler)
 

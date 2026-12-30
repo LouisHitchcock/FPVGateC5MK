@@ -11,7 +11,7 @@ firmware schedules it and why it is fast.
 
 | Mode | Entered by | What it does |
 |---|---|---|
-| USB scanner | Boot default | Cycles `cfg.pilots` with `visit()` (stock hop, n=2048, settle) and sends `R` frames to the USB dashboard (`web/index.html`, `tools/mp.py`) |
+| USB scanner | Boot default | Cycles `cfg.pilots` with the node scan's hop and 256-sample capture (`scanmode fast`), or the stock hop, settle and n=2048 (`scanmode full`), and sends `R` frames to the USB dashboard (`web/index.html`, `tools/mp.py`) |
 | Node, single frequency | `F` from the host | `node::Core` state machine: retune, `OK`, `R` lines at 1 kHz |
 | **Node, scan** | `P` from the host | `Core::scanCycle()` every pass: all slots, one record per cycle |
 | Native RH USB | RH revision request, when UART is idle | Same node scan engine, full-rate crossing detection; RH serial-node snapshots instead of UART records |
@@ -23,7 +23,7 @@ the host.
 ## One pilot visit (scan mode)
 
 `Core::scanCycle()` calls `NodeRadio::hop()` and `NodeRadio::measure()` in
-`main.cpp`:
+`scanner.cpp`:
 
 1. `radio::hopNoWait(pilot - 10 MHz, skip = cfg.nodeHopSkip)`: the PLL
    steps without the fixed 300 us wait (see RF_RESEARCH.md). Skip mask 3 also
@@ -108,9 +108,12 @@ attached, `node off` first and `node on` afterwards.
 - ESP-IDF via the pioarduino PlatformIO platform (`framework = espidf`).
   Settings and why: RADIO_INTERNALS.md section 2.
 - `check_sram.py` fails the build if static data reaches the capture bank;
-  the current build has ~9 KB of BSS headroom.
+  the current builds have about 2.4 KB of BSS headroom on the C5-Zero and
+  6.2 KB on the XIAO boards.
 - `platformio_local*.ini` files (gitignored) are picked up if present, for
   machine-specific settings such as a toolchain override.
-- Per-board link pins go through `board_build.cmake_extra_args` and
-  `src/CMakeLists.txt`: PlatformIO's `build_flags` don't reach the project
-  sources in this ESP-IDF build.
+- The version and each board's link pins, LED and console are in
+  `multipilot/CMakeLists.txt`, chosen by `-DNODE_BOARD`. Options go through
+  `board_build.cmake_extra_args`: PlatformIO's `build_flags` don't reach the
+  project sources in this ESP-IDF build. Settings the modules share are in
+  `src/config.h`.

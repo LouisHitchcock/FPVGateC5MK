@@ -36,11 +36,13 @@ size_t formatLine(const char* payload, char* out, size_t cap) {
 }
 
 static int hexDigit(char c) {
-    // Upper case only, as the S3 sends; anything else rejects the line.
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     return -1;
 }
+
+static bool lower(char c) { return c >= 'a' && c <= 'f'; }
 
 const char* LineReader::feed(char c) {
     if (c != '\n') {
@@ -64,7 +66,8 @@ const char* LineReader::feed(char c) {
         return nullptr;
     }
     int h = hexDigit(star[1]), l = hexDigit(star[2]);
-    if (h < 0 || l < 0 || xorSum(buf_, (size_t)(star - buf_)) != (uint8_t)(h * 16 + l)) {
+    // Upper case only, as the S3 sends; anything else rejects the line.
+    if (h < 0 || l < 0 || lower(star[1]) || lower(star[2]) || xorSum(buf_, (size_t)(star - buf_)) != (uint8_t)(h * 16 + l)) {
         ++bad;
         return nullptr;
     }
@@ -180,7 +183,7 @@ void Core::handle(const char* p, uint32_t nowUs) {
         mhz_ = v;
         scanMask_ = 0;
         needGain_ = false;
-        if (v < kMinMhz || v > kMaxMhz) {
+        if (!c5mk::tunable(v)) {
             state_ = State::ErrFreq;
             needTune_ = false;
         } else {
@@ -230,7 +233,7 @@ bool Core::parseSlots(const char* s) {
         int v;
         if (!parseUint(num, &v)) return false;
         if (v) {
-            if (v < kMinMhz || v > kMaxMhz) return false;
+            if (!c5mk::tunable(v)) return false;
             mhz[n] = (uint16_t)v;
             mask |= (uint8_t)(1u << n);
         }
@@ -255,13 +258,6 @@ bool Core::parseSlots(const char* s) {
     return true;
 }
 
-static int hexNibble(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
 // "<bytes>,<sha256 as 64 hex digits>"
 void Core::startUpdate(const char* s, uint32_t nowUs) {
     uint32_t size = 0;
@@ -272,7 +268,7 @@ void Core::startUpdate(const char* s, uint32_t nowUs) {
     if (ok) {
         ++s;
         for (int i = 0; i < 32 && ok; ++i) {
-            int h = hexNibble(s[2 * i]), l = h < 0 ? -1 : hexNibble(s[2 * i + 1]);
+            int h = hexDigit(s[2 * i]), l = h < 0 ? -1 : hexDigit(s[2 * i + 1]);
             if (l < 0) ok = false;
             else sha[i] = (uint8_t)(h * 16 + l);
         }
@@ -518,12 +514,14 @@ void Core::sendHealth() {
     if (onHealth) onHealth(&h);
     const uint32_t uartErr = reader.bad + reader.overflow;
     char payload[kMaxLine];
-    snprintf(payload, sizeof payload, "H,%lu,%lu,%lu,%lu,%d,%u,%lu,%lu,%lu,%lu,%lu,%lu",
+    const int n = snprintf(payload, sizeof payload, "H,%lu,%lu,%lu,%lu,%d,%u,%lu,%lu,%lu,%lu,%lu,%lu",
              (unsigned long)h.uptimeSec, (unsigned long)h.freeHeap, (unsigned long)h.minFreeHeap,
              (unsigned long)h.largestBlock, (int)h.tempC10, (unsigned)h.resetReason,
              (unsigned long)cycles, (unsigned long)abortedCycles, (unsigned long)h.radioTimeouts,
              (unsigned long)h.radioIncomplete, (unsigned long)uartErr, (unsigned long)h.uartDriverErrors);
-    send(payload);
+    // Twelve fields near their limits wouldn't fit a line. No reply is better
+    // than one cut short, which would still carry a valid checksum.
+    if (n > 0 && n + 3 <= (int)kMaxLine) send(payload);   // "*HH"
 }
 
 void Core::send(const char* payload) {

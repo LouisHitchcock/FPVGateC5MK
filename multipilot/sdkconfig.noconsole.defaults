@@ -1,0 +1,5 @@
+# On top of sdkconfig.defaults, for boards whose S3 link (UART1) uses the
+# UART0 console pads D6/D7 (uart0_console 0 in CMakeLists.txt).
+# Native USB protocol and mp.py commands remain enabled independently.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=n
+CONFIG_ESP_CONSOLE_NONE=y

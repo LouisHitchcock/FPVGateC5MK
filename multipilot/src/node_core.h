@@ -39,18 +39,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "config.h"
 #include "meter.h"
 
 namespace node {
 
-// Up to Raceband R8 (5917), the highest frequency checked with a carrier.
-constexpr int kMinMhz = 5180, kMaxMhz = 5917;
 constexpr size_t kMaxLine = 96;
 constexpr uint32_t kSampleUs = 1000;            // 1 kHz
 constexpr uint32_t kHeartbeatUs = 900000;       // the protocol asks for one every 1 s or less
 constexpr int kFailsForErrRf = 5;               // consecutive failed dumps
 constexpr const char* kFirmware = "3";          // 2: scan mode (P), 3: update (U)
-constexpr int kMaxSlots = 8;
+constexpr int kMaxSlots = c5mk::kSlots;
 constexpr uint8_t kRecordSync = 0xA5;
 constexpr char kRecordScan = 'M';
 constexpr uint8_t kChunkSync = 0xA6;
@@ -203,13 +202,13 @@ private:
     uint8_t chunk_[kChunkMax + 8];
     State state_ = State::NoFreq;
     int mhz_ = 0;
-    int gain_ = 30;
+    int gain_ = c5mk::kDefaultGain;
     bool needTune_ = false, needGain_ = false;
     uint8_t seq_ = 0;
     uint32_t nextSampleUs_ = 0, lastStatusUs_ = 0;
     int failRun_ = 0;
-    float dbLo_ = -10.0f, dbHi_ = 53.75f;   // 16 counts per dB; idle about 116
-    float alpha_ = 0.3f;
+    float dbLo_ = c5mk::kMapLoDb, dbHi_ = c5mk::kMapHiDb;
+    float alpha_ = c5mk::kFilterAlpha;
     mp::PilotFilter filt_;
     uint16_t scanMhz_[kMaxSlots] = {};
     uint8_t scanSource_[kMaxSlots] = {};  // first seat on this frequency

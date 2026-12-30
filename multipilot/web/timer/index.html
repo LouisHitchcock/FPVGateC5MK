@@ -446,7 +446,7 @@
 <div id="countdown" hidden></div>
 
 <script type="module">
-import { C5Link, BANDS, BAND_LABEL, MIN_MHZ, MAX_MHZ, channelName, whyNoTransport } from "../c5mk-link.js";
+import { C5Link, BANDS, BAND_LABEL, MIN_MHZ, MAX_MHZ, channelName, receiverProblem } from "../c5mk-link.js";
 import { PassDetector, Session, SENSITIVITY, formatLap } from "../laps.js";
 import { bandChannels, fill8, sweep, strongest } from "../vtxscan.js";
 import { RssiGraph } from "../rssi-graph.js";
@@ -458,10 +458,27 @@ const STORE_KEY = "c5mk.timer";
 const DEFAULT_CHANNELS = [5658, 5732, 5843, 5917];   // R1 R3 R6 R8: the usual well-spaced set
 
 // ---- settings, remembered on this device ---------------------------------------
-const cfg = Object.assign({
-  pilots: [{ name: "Pilot 1", mhz: 5658 }],
-  mode: "practice", laps: 3, sens: "medium", voice: true, minLapS: 3, customThresholds: false,
-}, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; } })());
+const cfg = loadSettings();
+// What was stored may be from another version of this page: keep only what's usable.
+function loadSettings() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
+  s = s && typeof s === "object" ? s : {};
+  const pilots = (Array.isArray(s.pilots) ? s.pilots : [])
+    .filter((p, i, all) => p && Number.isInteger(p.mhz) && p.mhz >= MIN_MHZ && p.mhz <= MAX_MHZ
+      && all.findIndex(q => q?.mhz === p.mhz) === i)
+    .slice(0, MAX_PILOTS)
+    .map((p, i) => ({ ...p, name: typeof p.name === "string" ? p.name : `Pilot ${i + 1}` }));
+  return {
+    pilots: pilots.length ? pilots : [{ name: "Pilot 1", mhz: 5658 }],
+    mode: s.mode === "race" ? "race" : "practice",
+    laps: Number.isInteger(s.laps) ? Math.max(1, Math.min(50, s.laps)) : 3,
+    sens: Object.hasOwn(SENSITIVITY, s.sens) ? s.sens : "medium",
+    voice: s.voice !== false,
+    minLapS: s.minLapS > 0 && s.minLapS <= 60 ? s.minLapS : 3,
+    customThresholds: s.customThresholds === true,
+  };
+}
 const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); } catch (e) {} };
 
 // ---- state ------------------------------------------------------------------------
@@ -746,6 +763,7 @@ function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": 
 
 async function start() {
   if (!link.connected) { notice("Connect the receiver first.", true); return; }
+  if ((nowChip() ?? link.clock.now()) === null) { notice("No readings from the receiver yet. Try again in a moment.", true); return; }
   beep(1, 1, 0);   // wake the audio on this tap, so later beeps play
   session = new Session({ mode: cfg.mode, laps: cfg.laps, pilots: cfg.pilots.length });
   detectors.forEach(d => d.newSession());
@@ -759,6 +777,7 @@ async function start() {
 }
 
 async function countdown() {
+  const mine = session;   // stopped and started again: the new race has its own
   const box = $("countdown");
   box.hidden = false;
   for (const n of ["3", "2", "1"]) {
@@ -766,12 +785,13 @@ async function countdown() {
     box.textContent = n;
     beep(660, 180);
     await new Promise(r => setTimeout(r, 1000));
+    if (session !== mine) return;
     if (!running) { box.hidden = true; return; }
   }
   box.textContent = "GO";
   box.className = "go";
   beep(1320, 500, 0.25);
-  session.go(nowChip() ?? 0);
+  session.go(nowChip() ?? link.clock.now());
   say("Go");
   setTimeout(() => { box.hidden = true; }, 700);
 }
@@ -924,7 +944,7 @@ link.addEventListener("text", e => {
 });
 
 if (!link.kind) {
-  $("noUsb").textContent = whyNoTransport();
+  $("noUsb").textContent = receiverProblem();
   $("noUsb").hidden = false;
   $("btnConnect").disabled = true;
 } else {
