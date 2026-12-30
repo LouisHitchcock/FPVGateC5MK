@@ -14,11 +14,10 @@ Use PowerShell or cmd for PlatformIO on Windows. Use Git Bash for the portable t
 
 | Environment | Receiver |
 | --- | --- |
-| `c5zero` | Waveshare ESP32-C5-Zero |
-| `c5mkaio` | Production C5MK AIO variant, XIAO C5 link on D6/D7 |
-| `xiaoc5` | Legacy XIAO ESP32-C5 link on D4/D5 |
+| `c5zero` | Waveshare ESP32-C5-Zero, link on GPIO11/12 |
+| `c5mkaio` | C5MK AIO and XIAO ESP32-C5, link on D6/D7 (GPIO11/12) |
 
-Running without `-e` selects all three defaults. The median environments are inherited development aliases. `c5zero_gpio11_12` is a diagnostic pin variant. Board identity also selects compatible update images. The host example is a separate project. Run `python -m platformio run` from [host/examples/esp32s3](../host/examples/esp32s3).
+There is one build per board, and running without `-e` builds both. Board identity also selects compatible update images. The host example is a separate project. Run `python -m platformio run` from [host/examples/esp32s3](../host/examples/esp32s3).
 
 ## Flash and debug
 

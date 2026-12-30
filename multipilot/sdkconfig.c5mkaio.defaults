@@ -1,4 +1,4 @@
-# Derived from sdkconfig.defaults for the C5MK AIO (c5mkaio); keep radio settings aligned.
+# Used by both boards, c5mkaio and c5zero. Derived from sdkconfig.defaults; keep radio settings aligned.
 # FPVGate C5MK firmware. See "Build environment" in docs/RADIO_INTERNALS.md.
 
 # The dump trigger (adctrig) and force_rx_gain live in librftest.a, which is
@@ -31,7 +31,7 @@ CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 # The scan task only yields every 50 cycles.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
 
-# C5MK AIO: the S3 link (UART1) uses the UART0 console pads D6/D7.
+# The S3 link (UART1) uses the UART0 console pads, GPIO11/12 (XIAO D6/D7).
 # Native USB protocol and mp.py commands remain enabled independently.
 CONFIG_ESP_CONSOLE_UART_DEFAULT=n
 CONFIG_ESP_CONSOLE_NONE=y

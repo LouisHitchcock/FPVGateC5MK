@@ -65,16 +65,20 @@ The repository's `release/<board>/` files contain the same bytes.
 
 ## Preparing release assets
 
+These folders hold 1.3.1, the last release with `xiaoc5` and `c5zero1112`
+images. From 1.3.2 there is one image per board, `c5mkaio` and `c5zero`; see
+[C5ZERO_WIRING.md](../docs/C5ZERO_WIRING.md).
+
 Set the version in `multipilot/CMakeLists.txt` and `multipilot/platformio.ini`
 (`C5MK_VERSION`), then build every release env:
 
 ```text
-pio run -d multipilot -e c5mkaio -e xiaoc5 -e c5zero -e c5zero_gpio11_12
-node multipilot/tools/package_release.mjs 1.3.1
+pio run -d multipilot -e c5mkaio -e c5zero
+node multipilot/tools/package_release.mjs 1.3.2
 ```
 
 The packager checks chip IDs, embedded board versions, partition offsets,
 two OTA slots and image fit before copying files into `release/<board>/`.
 It also stages board-prefixed GitHub assets and checksums in
-`.dev/release-v1.3.1/`. Publish only after reviewing the build's SRAM checks
+`.dev/release-v1.3.2/`. Publish only after reviewing the build's SRAM checks
 and running the tests; packaging is not a physical-device test.

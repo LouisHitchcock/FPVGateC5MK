@@ -14,17 +14,19 @@ one UART and native USB. Two are set up already:
 
 | Board | Environment | Link pins (RX / TX) | Status |
 |---|---|---|---|
-| Waveshare ESP32-C5-Zero | `c5zero` | GPIO4 / GPIO5 | Tested |
-| Seeed Studio XIAO ESP32-C5 | `xiaoc5` | GPIO23 (D4) / GPIO24 (D5) | Tested |
+| Waveshare ESP32-C5-Zero | `c5zero` | GPIO12 / GPIO11 | Tested on GPIO4 / GPIO5 (up to 1.3.1) |
+| Seeed Studio XIAO ESP32-C5 | `c5mkaio` | GPIO12 (D7) / GPIO11 (D6) | Tested |
 
-Both perform the same on the bench; see RF_RESEARCH.md section 8. Other
+The pins changed in 1.3.2; see [C5ZERO_WIRING.md](C5ZERO_WIRING.md). Both
+boards perform the same on the bench; see RF_RESEARCH.md section 8. Other
 boards need their link pins set (section 3).
 
 ### Antenna
 
 Use an antenna made for 5.8 GHz. Some boards have an RF switch that selects
-between a PCB antenna and a connector; C5MK doesn't drive any switch GPIO, so
-check which antenna your board selects by default. The C5-Zero was tested
+between a PCB antenna and a connector. C5MK only drives the C5-Zero's (the
+`ant` command, `c5zero` image only), so on another board check which antenna
+it selects by default. The C5-Zero was tested
 with its default antenna path, and the XIAO ESP32-C5 (which has no antenna
 switch) with an external antenna on its connector.
 
@@ -87,20 +89,26 @@ switches it to node mode and hands the radio to the host.
 
 ## 3. Porting to another C5 board
 
-The only board-specific setting is the pair of link pins. Add an environment
+The board-specific settings are the pair of link pins and the board name,
+which stops another board's updates being installed. Add an environment
 to `multipilot/platformio.ini`:
 
 ```ini
 [env:myboard]
 extends = env:c5zero
 board_build.cmake_extra_args =
-    -DNODE_UART_RX_PIN=10
-    -DNODE_UART_TX_PIN=11
+    ${env:c5zero.board_build.cmake_extra_args}
+    -DNODE_UART_RX_PIN=4
+    -DNODE_UART_TX_PIN=5
+    -DNODE_BOARD=myboard
 ```
 
 The pins have to go through `cmake_extra_args`: PlatformIO's `build_flags`
 don't reach the sources in an ESP-IDF build. Pick pins that aren't strapping
-pins, the USB pins (13, 14) or UART0's console pins. After flashing, the
+pins or the USB pins (13, 14). GPIO11/12 only work with the UART0 console off,
+as `c5zero` sets it. Board names are at most 11 characters. A name
+other than `c5zero` leaves out the C5-Zero's antenna switch and `ant` command.
+After flashing, the
 `node` console command shows `uart tx <n> rx <n>`; check it matches.
 
 `sdkconfig.defaults` sets 4 MB of flash, which suits any C5 module with 4 MB

@@ -65,10 +65,14 @@ image, because the link pins differ:
 
 | Image | Board |
 |---|---|
-| `c5mkaio` | FPVGate C5MK AIO (XIAO ESP32-C5 on D6/D7, UART1) |
-| `xiaoc5` | Seeed Studio XIAO ESP32-C5 on D4/D5: DIY receivers and early AIOs |
+| `c5mkaio` | FPVGate C5MK AIO, and a XIAO ESP32-C5 wired to D6/D7 |
 | `c5zero` | Waveshare ESP32-C5-Zero |
-| `c5zero1112` | Waveshare ESP32-C5-Zero wired to UART1 on GPIO11/12 |
+
+These are the two images from 1.3.2, both with the link on C5 GPIO11/12. The
+1.3.1 release also has `xiaoc5` (XIAO on D4/D5) and `c5zero1112` (C5-Zero on
+GPIO11/12), and its `c5zero` image uses GPIO4/5.
+[docs/C5ZERO_WIRING.md](docs/C5ZERO_WIRING.md) covers which one to use and how
+to move over. Over USB the link pins don't matter.
 
 1. **Flash.** Open the [FPVGate web flasher](https://fpvgate.xyz/c5.html#flasher)
    and choose Multi Pilot for your board, or download your board's zip from the
@@ -105,19 +109,20 @@ Full guide: [docs/USB_ROTORHAZARD.md](docs/USB_ROTORHAZARD.md).
 The **FPVGate C5MK AIO** is already wired: flash the `c5mkaio` image. Its S3
 link runs on the XIAO C5's D6/D7 (C5 TX GPIO11, RX GPIO12).
 
-For your own build, wire the C5 to FPVGate's ESP32-S3 using the pins the RX5808
-used. Then set **Settings > Configuration > Receiver Module** to ESP32-C5.
+For your own build, wire the C5 to the pins the RX5808 used on FPVGate's
+ESP32-S3. This is the wiring from 1.3.2; for 1.3.1 on these pins, flash
+`c5zero1112` on a C5-Zero. Then set **Settings > Configuration > Receiver Module** to ESP32-C5.
 FPVGate's `docs/C5_MULTI_PILOT.md` is the user guide.
 
-| Host (XIAO ESP32-S3) | `c5zero` | `xiaoc5` |
+| Host (XIAO ESP32-S3) | `c5zero` | `c5mkaio` (XIAO ESP32-C5) |
 |---|---|---|
-| GPIO4 / D3 (TX) | GPIO4 (RX) | GPIO23 / D4 (RX) |
-| GPIO5 / D4 (RX) | GPIO5 (TX) | GPIO24 / D5 (TX) |
+| GPIO4 / D3 (TX) | GPIO12 (RX) | GPIO12 / D7 (RX) |
+| GPIO5 / D4 (RX) | GPIO11 (TX) | GPIO11 / D6 (TX) |
 | 5V (VUSB) | 5V | 5V (VUSB) |
 | GND | GND | GND |
 
 921600 baud, 8N1, 3.3 V logic, no flow control. Each image carries its board
-name, and FPVGate refuses to install an image built for different wiring.
+name, and FPVGate refuses to install another board's image.
 
 > [!IMPORTANT]
 > **Power the C5 from 5 V, not from the S3's 3V3 pin.** The C5's radio draws

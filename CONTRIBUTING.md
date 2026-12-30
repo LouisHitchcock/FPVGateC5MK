@@ -30,7 +30,7 @@ cd multipilot
 python -m platformio run -e c5zero
 ```
 
-Select `c5mkaio` or `xiaoc5` if appropriate for your receiver and wiring. See [architecture](docs/ARCHITECTURE.md) for the scan task and link, and [testing](docs/TESTING.md) for host and bench workflows. Firmware is in `multipilot/src/`, the browser tools are in `multipilot/web/`, and the portable UART host reference is in `host/c5host/`.
+Select `c5mkaio` for a XIAO ESP32-C5 or C5MK AIO. See [architecture](docs/ARCHITECTURE.md) for the scan task and link, and [testing](docs/TESTING.md) for host and bench workflows. Firmware is in `multipilot/src/`, the browser tools are in `multipilot/web/`, and the portable UART host reference is in `host/c5host/`.
 
 ## Code style, comments and documentation
 
