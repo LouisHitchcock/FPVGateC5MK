@@ -771,7 +771,8 @@ async function countdown() {
   box.textContent = "GO";
   box.className = "go";
   beep(1320, 500, 0.25);
-  session.go(nowChip() ?? 0);
+  // Replugged during the countdown: no reading yet, but the clock carries on.
+  session.go(nowChip() ?? link.clock.now() ?? 0);
   say("Go");
   setTimeout(() => { box.hidden = true; }, 700);
 }
