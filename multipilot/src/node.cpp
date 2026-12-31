@@ -850,6 +850,7 @@ void describe(char* out, size_t cap) {
 void console(char* args) {
     char* sub = args ? strtok(args, " ") : nullptr;
     char* rest = sub ? strtok(nullptr, "") : nullptr;
+    if (rest && !*(rest += strspn(rest, " "))) rest = nullptr;   // only spaces: no argument
     char line[400];
     if (!sub) {
         describe(line, sizeof line);
