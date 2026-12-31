@@ -790,6 +790,10 @@ function chipSeconds(us) {
 function ensurePilots(list) {
   const same = list.length === pilots.length && list.every((m, k) => pilots[k].mhz === m);
   if (same) return;
+  if (recording && recRows.length) {   // the file has one set of columns
+    saveRecording();
+    notice("The channels changed, so the recording was saved. Press Record CSV to start another.");
+  }
   const hiddenBefore = new Set(pilots.filter(p => p.hidden).map(p => p.mhz));
   pilots = list.map(m => ({ mhz: m, name: channelName(m), hidden: hiddenBefore.has(m), t: [], raw: [], filt: [],
                              flags: [], floor: null, lastFlags: 0, clips: 0, s: newSummary() }));
@@ -1782,6 +1786,9 @@ $("btnRec").onclick = () => {
     $("recInfo").textContent = "recording…";
     return;
   }
+  saveRecording();
+};
+function saveRecording() {
   recording = false;
   $("btnRec").textContent = "Record CSV";
   $("btnRec").classList.remove("on");
@@ -1792,7 +1799,7 @@ $("btnRec").onclick = () => {
   a.download = `c5mk-rssi-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.csv`;
   a.click();
   $("recInfo").textContent = `saved ${recRows.length} cycles`;
-};
+}
 $("btnAll").onclick = () => setAllHidden(false);
 $("btnNone").onclick = () => setAllHidden(true);
 $("btnEdit").onclick = openEditor;

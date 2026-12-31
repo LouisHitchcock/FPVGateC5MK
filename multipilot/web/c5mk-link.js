@@ -107,6 +107,8 @@ export class UsbCdc {
 
   async read() {
     const r = await this.device.transferIn(this.epIn, 16384);
+    // A stalled endpoint answers at once, every time, until it's cleared.
+    if (r.status === "stall") await this.device.clearHalt("in", this.epIn);
     if (r.status !== "ok" || !r.data) return new Uint8Array(0);
     return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
   }

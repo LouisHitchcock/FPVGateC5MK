@@ -20,6 +20,7 @@
 #include "link.h"
 #include "image_profile.h"
 #include "mbedtls/sha256.h"
+#include "numbers.h"
 #include "nvs.h"
 #include "rh_usb.h"
 #include "soc/gpio_sig_map.h"
@@ -834,7 +835,11 @@ void console(char* args) {
     char* sub = args ? strtok(args, " ") : nullptr;
     char* rest = sub ? strtok(nullptr, "") : nullptr;
     char line[400];
-    if (!sub) {
+    const bool decimals = sub && (!strcmp(sub, "map") || !strcmp(sub, "alpha"));
+    const bool whole = sub && (!strcmp(sub, "reject") || !strcmp(sub, "detect"));
+    if (rest && (decimals || whole) && !allNumbers(rest, decimals)) {
+        hostlink::say("node %s: not a valid number\n", sub);
+    } else if (!sub) {
         describe(line, sizeof line);
         hostlink::say("%s", line);
     } else if (!strcmp(sub, "confirm-standalone")) {
