@@ -33,7 +33,7 @@ jobs:
       - name: Run portable firmware and host tests
         run: bash test/run.sh
       - name: Run standalone browser tests
-        run: node --test test/test_dashboard_transport.mjs test/test_rssi_graph.mjs test/test_spectrum.mjs
+        run: node --test test/test_dashboard_transport.mjs test/test_c5_link.mjs test/test_rssi_graph.mjs test/test_spectrum.mjs
 
   build:
     name: ${{ matrix.board }} firmware and SRAM check

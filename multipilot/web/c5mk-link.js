@@ -43,6 +43,72 @@ export function crc16x25(b, start, end) {
   return (~c) & 0xFFFF;
 }
 
+// The C5's 32-bit microsecond clock as seconds that never jump back: it wraps
+// every 71.6 minutes, and restarts from zero when the C5 does, which a replug
+// always causes as USB powers it. After a restart the clock carries on from
+// this computer's, so a lap across it is only as exact as the USB delay.
+export class ChipClock {
+  constructor() {
+    this.base = null;       // { us, t }: the newest reading, raw and in seconds
+    this.at = 0;            // this computer's clock then, ms
+    this.before = null;     // the same from before the port was opened again
+    this.settleAt = 0;
+    this.prev = [];         // the last record's entries: { mhz, us, t }
+  }
+
+  // The port was opened again: the C5 may have restarted meanwhile.
+  reopened() {
+    if (this.base) this.before ??= { ...this.base, at: this.at };
+    this.settleAt = 0;
+  }
+
+  // The C5's clock now, seconds, or null before the first reading.
+  now(nowMs = performance.now()) { return this.base && this.base.t + (nowMs - this.at) / 1000; }
+
+  // The times of one record's entries, [{ mhz, us }], seconds. While FPVGate
+  // tunes the C5, a record repeats a frequency's last reading until there is a
+  // new one, however old: a repeat keeps its time and says nothing about now.
+  times(entries, nowMs = performance.now()) {
+    const repeat = entries.map(e => this.prev.find(p => p.mhz === e.mhz && p.us === e.us));
+    // In the first record any reading may be an old one, too old to compare across a wrap.
+    const first = !this.base;
+    let newest = null;
+    entries.forEach((e, k) => {
+      if (!repeat[k] && (newest === null || (first ? e.us - newest : e.us - newest | 0) > 0)) newest = e.us;
+    });
+    if (newest !== null) this.advance(newest, nowMs);
+    const times = entries.map((e, k) => repeat[k] ? repeat[k].t
+      : first ? e.us / 1e6 : this.base.t + (e.us - this.base.us | 0) / 1e6);
+    this.prev = entries.map((e, k) => ({ mhz: e.mhz, us: e.us, t: times[k] }));
+    return times;
+  }
+
+  advance(us, nowMs) {
+    if (!this.base) {
+      this.base = { us, t: us / 1e6 };
+      this.at = nowMs;
+      return;
+    }
+    const from = this.before ?? { ...this.base, at: this.at };
+    const wall = Math.max(0, (nowMs - from.at) / 1000);
+    const chip = (us - from.us | 0) / 1e6;   // signed, so right across a wrap
+    // Not the same run of the clock: it went back, or on by far more than the
+    // time that passed (readings can queue up while the page is held up),
+    // or the silence was too long to tell.
+    let restarted = chip < -0.5 || chip > wall + 600 || wall > 1800;
+    if (this.before) {
+      // The first readings may have been queued since the unplug, so one that is
+      // behind means a restart only if they still are once the queue has drained.
+      this.settleAt ||= nowMs + 750;
+      restarted ||= chip > wall + 2 || (nowMs >= this.settleAt && chip < wall - 2);
+      if (restarted || nowMs >= this.settleAt) this.before = null;
+    }
+    if (!restarted && (us - this.base.us | 0) <= 0) return;
+    this.base = { us, t: from.t + (restarted ? wall : chip) };
+    this.at = nowMs;
+  }
+}
+
 // Which way this browser can reach the C5, or null.
 // Chrome 138+ on Android exposes navigator.serial for Bluetooth RFCOMM only,
 // not wired USB serial, so prefer WebUSB on Android when available.
@@ -120,7 +186,7 @@ export class UsbCdc {
 // Events (addEventListener):
 //   "state"  detail: { connected, text }
 //   "record" detail: { seq, cycleUs, entries: [{ t, raw, filt, mhz, gain, clips, flags }] }
-//            t is the C5's clock in seconds (unwrapped), raw/filt in dB (raw NaN
+//            t is the C5's clock in seconds (see ChipClock), raw/filt in dB (raw NaN
 //            if the capture failed)
 //   "text"   detail: string from the C5
 export class C5Link extends EventTarget {
@@ -137,8 +203,7 @@ export class C5Link extends EventTarget {
     this._lastSeq = -1;
     this._dropsRaw = 0;
     this._settleUntil = 0;
-    this._tOffset = 0;
-    this._tPrevUs = -1;
+    this.clock = new ChipClock();
   }
 
   _state(text) {
@@ -180,7 +245,11 @@ export class C5Link extends EventTarget {
     const api = this.kind === "serial" ? navigator.serial : this.kind === "usb" ? navigator.usb : null;
     if (!api) return;
     api.addEventListener("connect", () => { if (!this.connected) setTimeout(() => this.autoConnect(), 300); });
-    api.addEventListener("disconnect", () => { if (this.connected) this._lost(); });
+    // Any allowed device reports here, not only the C5 in use.
+    api.addEventListener("disconnect", e => {
+      const ours = this.kind === "serial" ? e.target === this.port : e.device === this.port?.device;
+      if (this.connected && ours) this._lost();
+    });
   }
 
   async _open(p, quiet) {
@@ -206,6 +275,7 @@ export class C5Link extends EventTarget {
     Object.assign(this.stats, { lost: 0, crc: 0, records: 0 });
     this._lastSeq = -1;
     this._dropsRaw = 0;
+    this.clock.reopened();
     // Bytes left over from before the open (or a reset by it) aren't counted.
     this._settleUntil = performance.now() + 750;
     if (this.kind === "serial") this.writer = p.writable.getWriter();
@@ -292,12 +362,6 @@ export class C5Link extends EventTarget {
     this.rx = b.slice(Math.min(i, b.length));
   }
 
-  _chipSeconds(us) {
-    if (this._tPrevUs >= 0 && us < this._tPrevUs && this._tPrevUs - us > 2 ** 31) this._tOffset += 2 ** 32;
-    this._tPrevUs = us;
-    return (us + this._tOffset) / 1e6;
-  }
-
   _frame(type, p) {
     if (type === "T") {
       this.dispatchEvent(new CustomEvent("text", { detail: new TextDecoder().decode(p) }));
@@ -319,7 +383,7 @@ export class C5Link extends EventTarget {
     for (let k = 0; k < count && 12 + 14 * (k + 1) <= p.length; k++) {
       const o = 12 + 14 * k, flags = dv.getUint8(o + 12);
       entries.push({
-        t: this._chipSeconds(dv.getUint32(o, true)),
+        us: dv.getUint32(o, true),
         raw: flags & FLAG.FAIL ? NaN : dv.getInt16(o + 4, true) / 100,
         filt: dv.getInt16(o + 6, true) / 100,
         mhz: dv.getUint16(o + 8, true),
@@ -328,6 +392,8 @@ export class C5Link extends EventTarget {
         flags,
       });
     }
+    const times = this.clock.times(entries);
+    entries.forEach((e, k) => { e.t = times[k]; });
     this.dispatchEvent(new CustomEvent("record", { detail: { seq, cycleUs: dv.getUint32(8, true), entries } }));
   }
 }
