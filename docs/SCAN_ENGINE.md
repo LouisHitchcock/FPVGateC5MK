@@ -108,7 +108,8 @@ attached, `node off` first and `node on` afterwards.
 - ESP-IDF via the pioarduino PlatformIO platform (`framework = espidf`).
   Settings and why: RADIO_INTERNALS.md section 2.
 - `check_sram.py` fails the build if static data reaches the capture bank;
-  the current build has ~9 KB of BSS headroom.
+  the current builds have about 2.2 KB of BSS headroom on the C5-Zero and
+  6.1 KB on the C5MK AIO.
 - `platformio_local*.ini` files (gitignored) are picked up if present, for
   machine-specific settings such as a toolchain override.
 - Per-board link pins go through `board_build.cmake_extra_args` and
