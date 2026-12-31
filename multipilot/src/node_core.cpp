@@ -518,12 +518,14 @@ void Core::sendHealth() {
     if (onHealth) onHealth(&h);
     const uint32_t uartErr = reader.bad + reader.overflow;
     char payload[kMaxLine];
-    snprintf(payload, sizeof payload, "H,%lu,%lu,%lu,%lu,%d,%u,%lu,%lu,%lu,%lu,%lu,%lu",
+    const int n = snprintf(payload, sizeof payload, "H,%lu,%lu,%lu,%lu,%d,%u,%lu,%lu,%lu,%lu,%lu,%lu",
              (unsigned long)h.uptimeSec, (unsigned long)h.freeHeap, (unsigned long)h.minFreeHeap,
              (unsigned long)h.largestBlock, (int)h.tempC10, (unsigned)h.resetReason,
              (unsigned long)cycles, (unsigned long)abortedCycles, (unsigned long)h.radioTimeouts,
              (unsigned long)h.radioIncomplete, (unsigned long)uartErr, (unsigned long)h.uartDriverErrors);
-    send(payload);
+    // Twelve fields near their limits wouldn't fit a line. No reply is better
+    // than one cut short, which would still carry a valid checksum.
+    if (n > 0 && n + 3 <= (int)kMaxLine) send(payload);   // "*HH"
 }
 
 void Core::send(const char* payload) {

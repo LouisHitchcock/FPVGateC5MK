@@ -726,6 +726,16 @@ int main() {
         for (char ch : hLine) verified = verifyReader.feed(ch);
         if (!verified) verified = verifyReader.feed('\n');
         CHECK(verified != nullptr && strcmp(verified, "H,3600,198432,184120,147456,435,1,0,0,2,3,0,4") == 0);
+
+        // Too long for a line: no reply, never one cut short with a valid checksum.
+        g.core.onHealth = [](node::Health* out) {
+            out->uptimeSec = out->freeHeap = out->minFreeHeap = out->largestBlock = 4000000000u;
+            out->radioTimeouts = out->radioIncomplete = out->uartDriverErrors = 4000000000u;
+        };
+        g.core.cycles = g.core.abortedCycles = 4000000000u;
+        const size_t lines = g.io.out.size();
+        g.rx(frame("H"));
+        CHECK(g.io.out.size() == lines);
     }
     // ---- onVisit: once after each slot's capture, before the cycle's record ----
     {

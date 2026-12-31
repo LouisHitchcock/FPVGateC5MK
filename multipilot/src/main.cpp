@@ -642,6 +642,7 @@ void handle(char* line) {
     char* cmd = strtok(line, " ");
     if (!cmd) return;
     char* arg = strtok(nullptr, "");
+    if (arg && !*(arg += strspn(arg, " "))) arg = nullptr;   // only spaces: no argument
     int iv = arg ? atoi(arg) : 0;
     if (!strcmp(cmd, "help")) {
         say("status | regs | bp [hex] |"

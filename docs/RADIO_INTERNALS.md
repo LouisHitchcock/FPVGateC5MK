@@ -48,7 +48,15 @@ whole 128 KiB bank `0x40820000`-`0x4083FFFF` from the heap with
 `SOC_RESERVE_MEMORY_REGION`. `check_sram.py` runs after every build and fails
 it if `_iram_end`, `_data_end` or `_bss_end` passes `0x40820000`, or if
 `adctrig` or `force_rx_gain` is missing. Keep large buffers on the heap; the
-current build leaves ~9 KB of headroom.
+current builds leave about 2.2 KB of headroom on the C5-Zero and 6.1 KB on the
+C5MK AIO.
+
+**Start-up.** `early_boot.cpp` wraps two IDF start-up functions to work around
+ESP32-C5 rev 1.0 faults: corrupted code fetches while the CPU runs from the
+divided 240 MHz PLL, and a ROM hang at a USB reset once the UART0 clock has
+been stopped. Both depend on code layout or on how the last boot went, so a
+build that starts once proves little. Test repeated USB resets before removing
+either workaround, for example after an ESP-IDF update.
 
 ## 3. The capture trigger and why it is receive-only
 

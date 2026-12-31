@@ -57,6 +57,8 @@ constexpr int64_t kViewEveryUs = 20000;
 // A trial without a UART heartbeat or explicit standalone confirmation after
 // booting restarts, and the bootloader goes back to the previous one.
 constexpr int64_t kTrialUs = 60000000;
+// How often to try the radio again once it failed while RH has it.
+constexpr int64_t kRhRetryUs = 2000000;
 bool rhActive = false;
 uint32_t rhClaims = 0, nodeSteps = 0;
 
@@ -282,12 +284,26 @@ struct RhPort : rhusb::Port {
 #if NODE_RH_UART
         pendingFreq = false;   // a newer write supersedes one held from a visit
 #endif
+        if (mhz != applied_) memcpy(applied_, mhz, sizeof applied_);
+        lastApplyUs_ = esp_timer_get_time();
         char payload[64];
         size_t used = (size_t)snprintf(payload, sizeof payload, "P");
         for (unsigned i = 0; i < rhusb::kSeats; ++i)
             used += (size_t)snprintf(payload + used, sizeof payload - used, ",%u", mhz[i]);
         core->handle(payload, (uint32_t)esp_timer_get_time());
     }
+    // The radio gave up after repeated failed dumps. RH writes a frequency
+    // once and never again, so nothing else would restart the scan.
+    void retryFailed() {
+        if (core->state() != node::State::ErrRf || esp_timer_get_time() - lastApplyUs_ < kRhRetryUs) return;
+        ++retries;
+        apply(applied_);
+    }
+    uint32_t retries = 0;
+
+private:
+    uint16_t applied_[rhusb::kSeats] = {};
+    int64_t lastApplyUs_ = 0;
 } rhPort;
 rhusb::Core rh(rhPort);
 bool onTrial = false;   // a new image not yet confirmed
@@ -781,6 +797,7 @@ void step() {
     // before poll() can apply a newer one directly (apply() clears the flag).
     if (pendingFreq) rhPort.apply(pendingMhz);
 #endif
+    if (rhActive) rhPort.retryFailed();
     if (core->gain() != storedGain) {
         storedGain = core->gain();
         saveGain(storedGain);
@@ -833,6 +850,7 @@ void describe(char* out, size_t cap) {
 void console(char* args) {
     char* sub = args ? strtok(args, " ") : nullptr;
     char* rest = sub ? strtok(nullptr, "") : nullptr;
+    if (rest && !*(rest += strspn(rest, " "))) rest = nullptr;   // only spaces: no argument
     char line[400];
     if (!sub) {
         describe(line, sizeof line);
@@ -913,9 +931,10 @@ void console(char* args) {
         for (size_t i = 0; i < sizeof(descriptor->app_elf_sha256); ++i)
             snprintf(buildId + 2 * i, 3, "%02x", descriptor->app_elf_sha256[i]);
         hostlink::say("elfSha256=%s\n", buildId);
-        hostlink::say("image=%s idf=%s slot=%s state=%d stateResult=%d uptimeUs=%lld rhClaims=%lu steps=%lu\n",
+        hostlink::say("image=%s idf=%s slot=%s state=%d stateResult=%d uptimeUs=%lld rhClaims=%lu steps=%lu rhRetries=%lu\n",
             esp_app_get_description()->version, esp_app_get_description()->idf_ver, slot->label,
-            stateResult == ESP_OK ? (int)imageState : -1, stateResult, (long long)esp_timer_get_time(), (unsigned long)rhClaims, (unsigned long)nodeSteps);
+            stateResult == ESP_OK ? (int)imageState : -1, stateResult, (long long)esp_timer_get_time(), (unsigned long)rhClaims, (unsigned long)nodeSteps,
+            (unsigned long)rhPort.retries);
         hostlink::say("uart rxPin=%d txPin=%d install=%d config=%d route=%d installed=%d rxBytes=%lu txBytes=%lu txFailures=%lu lastRxMs=%lu gateUs=%lld rh=%d active=%d enabled=%d trial=%d reset=%d slot=%s\n",
             NODE_UART_RX_PIN, NODE_UART_TX_PIN, installResult, configResult, routeResult, uart_is_driver_installed(kUart),
             (unsigned long)rxBytes, (unsigned long)txBytes, (unsigned long)txFailures, (unsigned long)lastRxMs,
