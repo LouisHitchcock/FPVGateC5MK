@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "node_core.h"
+#include "numbers.h"
 
 static int checks = 0, fails = 0;
 #define CHECK(c)                                                    \
@@ -166,6 +167,9 @@ int main() {
     // ---- framing ----
     // The spec's examples Q*51 and S,5732,40,OK,1*61 are right; its F,5732*60
     // and G,40*74 are not (the XORs are 69 and 6F).
+    CHECK(allNumbers("5658, 5732") && allNumbers(" -3 ") && allNumbers("0.3 -10", true));
+    CHECK(!allNumbers("3x") && !allNumbers("0.3") && !allNumbers("  ") && !allNumbers("99999999999"));
+    CHECK(!allNumbers("nan", true) && !allNumbers("5 x", true));
     CHECK(frame("Q") == "Q*51\n");
     CHECK(frame("S,5732,40,OK,1") == "S,5732,40,OK,1*61\n");
     CHECK(frame("F,5732") == "F,5732*69\n");

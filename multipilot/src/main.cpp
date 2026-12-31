@@ -24,6 +24,7 @@
 #include "link.h"
 #include "meter.h"
 #include "node.h"
+#include "numbers.h"
 #include "radio.h"
 #include "status_led.h"
 #if C5ZERO_ANT
@@ -643,6 +644,12 @@ void handle(char* line) {
     if (!cmd) return;
     char* arg = strtok(nullptr, "");
     int iv = arg ? atoi(arg) : 0;
+    static const char* const kWhole[] = {"gain", "offset", "n", "noden", "nodeskip", "settle", "bw", "cmp",
+                                         "hopprof", "hopspikes", "bandshape", "capture"};
+    bool whole = !strcmp(cmd, "pilots") && arg && strcmp(arg, "rb");
+    for (const char* name : kWhole) whole |= !strcmp(cmd, name);
+    if (arg && ((whole && !allNumbers(arg)) || (!strcmp(cmd, "alpha") && !allNumbers(arg, true))))
+        return say("%s: not a valid number\n", cmd);
     if (!strcmp(cmd, "help")) {
         say("status | regs | bp [hex] |"
 #if C5ZERO_ANT

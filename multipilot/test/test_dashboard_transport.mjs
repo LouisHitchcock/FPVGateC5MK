@@ -54,6 +54,13 @@ assert.equal((await reader.read()).done,true);
 assert.equal(calls.at(-1),"close");
 reader.releaseLock(); writer.releaseLock();
 
+// A stalled endpoint is cleared, not polled in a tight loop.
+let cleared = null;
+const stalled = new UsbSerialPort({...device, transferIn:async()=>({status:"stall"}), clearHalt:async(...a)=>{cleared=a;}});
+await stalled.open();
+assert.equal((await stalled.readable.getReader().read()).value.length,0);
+assert.deepEqual(cleared,["in",2]);
+
 let connected = null, disconnected = null;
 watchReceivers(p=>connected=p,p=>disconnected=p);
 usb.dispatchEvent(Object.assign(new Event("connect"),{device}));
