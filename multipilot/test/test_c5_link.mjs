@@ -52,6 +52,27 @@ for (const uptime of [20, 40 * 60, 70 * 60]) { // Unplugged and replugged: start
   one(c, 100e6, 0);
   near(one(c, 0.8e6, 1200), 101.2, 1e-6);
 }
+{ // The first record, with a reading FPVGate stopped updating 50 minutes ago.
+  const c = new ChipClock(), stale = { mhz: 5700, us: 1e6 };
+  assert.deepEqual(c.times([stale, { mhz: 5800, us: 3000e6 }], 0), [1, 3000]);
+  assert.deepEqual(c.times([{ mhz: 5658, us: 3000.02e6 }, stale], 20).map(t => +t.toFixed(3)), [3000.02, 1]);
+}
+{ // Reopened without a restart, with readings queued since the unplug.
+  const c = new ChipClock();
+  one(c, 100e6, 0);
+  c.reopened();
+  for (let s = 101; s <= 110; s++) one(c, s * 1e6, 10000);
+  near(one(c, 111e6, 11000), 111, 1e-6, "queued");
+  near(one(c, 112e6, 12000), 112, 1e-6, "queued");
+}
+{ // Restarted, but up again for longer than it had been: known once any queue has drained.
+  const c = new ChipClock();
+  one(c, 5e6, 0);
+  c.reopened();
+  one(c, 60e6, 100e3);
+  near(one(c, 61e6, 101e3), 106, 1e-6, "long restart");
+  near(one(c, 62e6, 102e3), 107, 1e-6);
+}
 { // The page was held up, then got everything at once: no jump.
   const c = new ChipClock();
   one(c, 100e6, 0);
@@ -129,10 +150,11 @@ assert.equal(link.connected, false);
 assert.ok(port.closed);
 
 // Reopened after a restart: times carry on.
-const before = records.at(-1).entries[0].t;
+const before = records.at(-1).entries[0].t, count = records.length;
 await link.autoConnect();
 port.give(record(1, { entries: [{ us: 5, mhz: 5658 }] }));
 await tick();
+assert.equal(records.length, count + 1);
 assert.ok(records.at(-1).entries[0].t >= before);
 await link.disconnect();
 

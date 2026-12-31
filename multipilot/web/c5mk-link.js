@@ -51,12 +51,16 @@ export class ChipClock {
   constructor() {
     this.base = null;       // { us, t }: the newest reading, raw and in seconds
     this.at = 0;            // this computer's clock then, ms
-    this.check = false;
+    this.before = null;     // the same from before the port was opened again
+    this.settleAt = 0;
     this.prev = [];         // the last record's entries: { mhz, us, t }
   }
 
   // The port was opened again: the C5 may have restarted meanwhile.
-  reopened() { this.check = true; }
+  reopened() {
+    if (this.base) this.before ??= { ...this.base, at: this.at };
+    this.settleAt = 0;
+  }
 
   // The C5's clock now, seconds, or null before the first reading.
   now(nowMs = performance.now()) { return this.base && this.base.t + (nowMs - this.at) / 1000; }
@@ -65,11 +69,16 @@ export class ChipClock {
   // tunes the C5, a record repeats a frequency's last reading until there is a
   // new one, however old: a repeat keeps its time and says nothing about now.
   times(entries, nowMs = performance.now()) {
-    const repeat = entries.map((e, k) => this.prev[k]?.mhz === e.mhz && this.prev[k].us === e.us);
+    const repeat = entries.map(e => this.prev.find(p => p.mhz === e.mhz && p.us === e.us));
+    // In the first record any reading may be an old one, too old to compare across a wrap.
+    const first = !this.base;
     let newest = null;
-    entries.forEach((e, k) => { if (!repeat[k] && (newest === null || (e.us - newest | 0) > 0)) newest = e.us; });
+    entries.forEach((e, k) => {
+      if (!repeat[k] && (newest === null || (first ? e.us - newest : e.us - newest | 0) > 0)) newest = e.us;
+    });
     if (newest !== null) this.advance(newest, nowMs);
-    const times = entries.map((e, k) => repeat[k] ? this.prev[k].t : this.base.t + (e.us - this.base.us | 0) / 1e6);
+    const times = entries.map((e, k) => repeat[k] ? repeat[k].t
+      : first ? e.us / 1e6 : this.base.t + (e.us - this.base.us | 0) / 1e6);
     this.prev = entries.map((e, k) => ({ mhz: e.mhz, us: e.us, t: times[k] }));
     return times;
   }
@@ -77,18 +86,26 @@ export class ChipClock {
   advance(us, nowMs) {
     if (!this.base) {
       this.base = { us, t: us / 1e6 };
-    } else {
-      const wall = Math.max(0, (nowMs - this.at) / 1000);
-      const chip = (us - this.base.us | 0) / 1e6;   // signed, so right across a wrap
-      // Not the same run of the clock: it went back, or on by far more than the
-      // time that passed (readings can queue up while the page is held up),
-      // or the silence was too long to tell.
-      const restarted = chip < -0.5 || chip > wall + 600 || wall > 1800 || (this.check && Math.abs(chip - wall) > 2);
-      if (!restarted && chip <= 0) return;
-      this.base = { us, t: this.base.t + (restarted ? wall : chip) };
+      this.at = nowMs;
+      return;
     }
+    const from = this.before ?? { ...this.base, at: this.at };
+    const wall = Math.max(0, (nowMs - from.at) / 1000);
+    const chip = (us - from.us | 0) / 1e6;   // signed, so right across a wrap
+    // Not the same run of the clock: it went back, or on by far more than the
+    // time that passed (readings can queue up while the page is held up),
+    // or the silence was too long to tell.
+    let restarted = chip < -0.5 || chip > wall + 600 || wall > 1800;
+    if (this.before) {
+      // The first readings may have been queued since the unplug, so one that is
+      // behind means a restart only if they still are once the queue has drained.
+      this.settleAt ||= nowMs + 750;
+      restarted ||= chip > wall + 2 || (nowMs >= this.settleAt && chip < wall - 2);
+      if (restarted || nowMs >= this.settleAt) this.before = null;
+    }
+    if (!restarted && (us - this.base.us | 0) <= 0) return;
+    this.base = { us, t: from.t + (restarted ? wall : chip) };
     this.at = nowMs;
-    this.check = false;
   }
 }
 
